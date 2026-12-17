@@ -1,0 +1,141 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Erreur API normalisée. `message` est destiné à l'utilisateur (aucun détail interne).
+class ApiException implements Exception {
+  const ApiException({
+    required this.statusCode,
+    required this.code,
+    required this.message,
+  });
+
+  /// 0 = pas de réponse du serveur (réseau, délai).
+  final int statusCode;
+  final String code;
+  final String message;
+
+  bool get isNetwork => statusCode == 0;
+
+  @override
+  String toString() => 'ApiException($statusCode, $code)';
+}
+
+/// Client HTTP de l'API : ajoute le jeton d'accès et, sur un 401, tente UN SEUL
+/// renouvellement puis rejoue la requête. Le tenant n'est jamais envoyé : il vient du jeton.
+class ApiClient {
+  ApiClient({
+    required this._client,
+    required this._baseUrl,
+    this.timeout = const Duration(seconds: 15),
+  });
+
+  final http.Client _client;
+  final String _baseUrl;
+  final Duration timeout;
+
+  String? accessToken;
+
+  /// Appelé sur un 401 ; renvoie le nouveau jeton d'accès, ou null si la session est perdue.
+  Future<String?> Function()? onUnauthorized;
+
+  Future<Map<String, dynamic>?> send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+  }) async {
+    var response = await _once(method, path, body, authenticated);
+    if (response.statusCode == 401 && authenticated && onUnauthorized != null) {
+      final renewed = await onUnauthorized!();
+      if (renewed != null) {
+        response = await _once(method, path, body, authenticated);
+      }
+    }
+    return _decode(response);
+  }
+
+  Future<http.Response> _once(
+    String method,
+    String path,
+    Map<String, dynamic>? body,
+    bool authenticated,
+  ) async {
+    final request = http.Request(method, Uri.parse('$_baseUrl$path'))
+      ..headers['Accept'] = 'application/json';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    if (authenticated && accessToken != null) {
+      request.headers['Authorization'] = 'Bearer $accessToken';
+    }
+    try {
+      final streamed = await _client.send(request).timeout(timeout);
+      return await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'timeout',
+        message: 'Le serveur ne répond pas. Vérifiez votre connexion.',
+      );
+    } on http.ClientException {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'network',
+        message: 'Serveur injoignable. Vérifiez votre connexion.',
+      );
+    }
+  }
+
+  Map<String, dynamic>? _decode(http.Response response) {
+    final text = utf8.decode(response.bodyBytes);
+    Map<String, dynamic>? json;
+    if (text.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) json = decoded;
+      } on FormatException {
+        json = null;
+      }
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) return json;
+
+    final error = json?['error'];
+    final code = error is Map && error['code'] is String
+        ? error['code'] as String
+        : 'http_${response.statusCode}';
+    throw ApiException(
+      statusCode: response.statusCode,
+      code: code,
+      message: _messageFor(code, response.statusCode),
+    );
+  }
+
+  /// Messages fixes (jamais le texte brut du serveur) : pas de fuite, et traduits.
+  static String _messageFor(String code, int status) {
+    switch (code) {
+      case 'invalid_credentials':
+        return 'Entreprise, e-mail ou mot de passe incorrect.';
+      case 'account_locked':
+        return 'Compte temporairement verrouillé après trop de tentatives. Réessayez plus tard.';
+      case 'device_revoked':
+        return 'Cet appareil a été révoqué. Contactez un administrateur.';
+      case 'too_many_requests':
+        return 'Trop de tentatives. Patientez un instant puis réessayez.';
+      case 'password_change_required':
+        return 'Vous devez changer votre mot de passe.';
+      case 'weak_password':
+        return 'Mot de passe trop faible.';
+      case 'invalid_current_password':
+        return 'Le mot de passe actuel est incorrect.';
+    }
+    if (status == 403) {
+      return "Vous n'avez pas l'autorisation d'effectuer cette action.";
+    }
+    if (status == 401) return 'Session expirée. Reconnectez-vous.';
+    if (status >= 500) return 'Erreur du serveur. Réessayez plus tard.';
+    return 'La requête a été refusée.';
+  }
+}

@@ -44,8 +44,8 @@ erDiagram
 `devices` (plateforme `android|web`, statut `pending|active|revoked`, révocation cohérente par CHECK).
 
 ### Identité et sécurité
-`users` (identité globale, e-mail unique en minuscules, **aucune donnée commerciale**),
-`memberships` (un utilisateur par tenant, rôle + succursale optionnelle), `roles`, `permissions`
+`users` (identité globale, e-mail unique en minuscules, **aucune donnée commerciale** ; compteur d'échecs, verrouillage, `must_change_password`),
+`memberships` (**un compte = une entreprise**, index unique sur `user_id` ; rôle + succursale optionnelle ; statut `invited|active|suspended`), `roles`, `permissions`
 (catalogue global), `role_permissions`, `user_permissions` (exceptions individuelles),
 `refresh_sessions` (hash du jeton uniquement), `audit_logs` (**append-only**).
 
@@ -78,9 +78,11 @@ Limites à connaître :
   le rôle `toppos_app` (non propriétaire, `NOBYPASSRLS`), jamais avec le rôle des migrations ;
 - RLS protège contre une **requête applicative oubliant son filtre**, pas contre un attaquant
   capable d'exécuter du SQL arbitraire avec le rôle applicatif ;
-- **Phase 1 — point ouvert :** la connexion d'un utilisateur lit `users` puis `memberships` avant
-  que le tenant soit connu. Prévu : fonction `SECURITY DEFINER` étroite pour ce seul besoin, plutôt
-  qu'un contournement général de la RLS.
+- **Connexion (Phase 1, ADR-004) :** le code entreprise est résolu par la politique de **lecture
+  seule** `tenant_slug_lookup` sur `tenants` (tenant actif dont le slug égale `app.tenant_slug`).
+  Aucune fonction `SECURITY DEFINER` : la RLS forcée s'applique aussi au propriétaire. La table
+  `users` n'est pas soumise à la RLS (identité sans donnée commerciale) ; l'API n'y accède que par
+  e-mail exact. Le catalogue `permissions` est en lecture seule pour `toppos_app`.
 
 ## 4. Journaux immuables
 

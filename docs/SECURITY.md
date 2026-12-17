@@ -1,6 +1,6 @@
 # Sécurité
 
-> Statut Phase 0. Les contrôles d'authentification et d'autorisation arrivent en Phase 1.
+> Statut Phase 1 : authentification et autorisation en place (ADR-004).
 
 ## En place
 - Aucun secret versionné ; `.env*` ignorés (sauf `.env.example` sans valeur réelle).
@@ -11,10 +11,25 @@
   (valeurs client filtrées contre l'injection d'en-têtes).
 - Base : RLS forcée, FK composites, journaux immuables, rôle applicatif non privilégié.
 - Flutter : HTTPS obligatoire en release ; aucun secret embarqué.
+- **Authentification (Phase 1)** : scrypt, JWT HS256 de 15 min sans permissions, jeton de
+  rafraîchissement rotatif haché avec détection de rejeu, verrouillage après échecs, réponse unique
+  pour compte/entreprise inconnu, mot de passe temporaire à changer, limitation de débit sur
+  login/refresh/change-password.
+- **Autorisation** : gardes globales fermées par défaut, permissions relues en base à chaque requête
+  (suspension et révocation d'appareil immédiates), anti-escalade, dernier propriétaire protégé.
+- **Isolation** : `tenantId` issu du jeton uniquement ; identifiants d'un autre tenant → 404 ;
+  tests d'intégration sur PostgreSQL réel (`test/db/api-phase1.db-spec.ts`).
+- **Audit** : connexions, échecs, créations/modifications sensibles, écrits dans la même transaction,
+  sans secret.
 
 ## Limites connues
 - **Rate limiting** : compteurs en mémoire d'instance (voir ARCHITECTURE §3.2). À compléter par le WAF Vercel.
-- **Authentification, JWT, refresh tokens, permissions** : non implémentés (Phase 1).
+- **Mot de passe oublié par e-mail, MFA, SSO** : non implémentés (aucun service d'envoi configuré) ;
+  réinitialisation par un administrateur.
+- **Web** : le jeton de rafraîchissement est stocké dans le navigateur (chiffré mais clé accessible) ;
+  un XSS pourrait l'exploiter. Compteurs de limitation de débit en mémoire d'instance.
+- **Rotation du `JWT_SECRET`** : change = déconnexion de tous les utilisateurs (les jetons de
+  rafraîchissement restent valides : ils sont opaques).
 - **Chiffrement des données locales, sauvegardes chiffrées testées** : Phases 4 et 9.
 
 ## Dépendances

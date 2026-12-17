@@ -1,19 +1,60 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/auth/presentation/auth_controller.dart';
+import '../features/auth/presentation/brand_logo.dart';
+import '../features/auth/presentation/change_password_page.dart';
+import '../features/auth/presentation/login_page.dart';
 import '../features/system_status/presentation/home_page.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
+  static const login = '/login';
+  static const changePassword = '/change-password';
 }
 
-GoRouter buildRouter() {
+/// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
+String? redirectFor(AuthState auth, String location) {
+  switch (auth) {
+    case AuthUnknown():
+      return null; // écran de chargement affiché par le routeur lui-même
+    case Unauthenticated():
+      return location == AppRoutes.login ? null : AppRoutes.login;
+    case Authenticated(:final profile):
+      if (profile.mustChangePassword) {
+        return location == AppRoutes.changePassword
+            ? null
+            : AppRoutes.changePassword;
+      }
+      if (location == AppRoutes.login || location == AppRoutes.changePassword) {
+        return AppRoutes.home;
+      }
+      return null;
+  }
+}
+
+GoRouter buildRouter({
+  required AuthState Function() readAuth,
+  required Listenable refresh,
+}) {
   return GoRouter(
     initialLocation: AppRoutes.home,
+    refreshListenable: refresh,
+    redirect: (context, state) =>
+        redirectFor(readAuth(), state.matchedLocation),
     routes: [
       GoRoute(
         path: AppRoutes.home,
-        builder: (context, state) => const HomePage(),
+        builder: (context, state) => const _HomeGate(),
+      ),
+      GoRoute(
+        path: AppRoutes.login,
+        builder: (context, state) => const LoginPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.changePassword,
+        builder: (context, state) => const ChangePasswordPage(),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(
@@ -33,4 +74,25 @@ GoRouter buildRouter() {
       ),
     ),
   );
+}
+
+/// Écran de chargement tant que la reprise de session n'est pas terminée.
+class _HomeGate extends ConsumerWidget {
+  const _HomeGate();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref.watch(authControllerProvider) is AuthUnknown
+        ? const _Splash()
+        : const HomePage();
+  }
+}
+
+class _Splash extends StatelessWidget {
+  const _Splash();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(body: Center(child: BrandLogo(height: 96)));
+  }
 }

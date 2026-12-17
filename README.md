@@ -12,7 +12,7 @@ d'abord. Installation privée réalisée exclusivement par l'éditeur.
 | [`docs/`](docs) | Architecture, schéma, déploiement, sécurité, décisions (ADR) |
 
 Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](MASTERPROMPT_TOPPOS.md).
-État d'avancement : **Phase 0 — fondations** (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md)).
+État d'avancement : **Phase 1 — identité et multi-tenant** (Phase 0 validée) (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md)).
 
 ## Démarrage rapide
 

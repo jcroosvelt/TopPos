@@ -74,6 +74,11 @@ base Neon par le propriétaire du compte (voir [DEPLOYMENT.md](DEPLOYMENT.md)).
 | `common/` | Identifiant de corrélation `X-Request-Id`, format d'erreur unique |
 | `prisma/` | Accès base, helper `withTenant` (contexte RLS par transaction) |
 | `health/` | `GET /api/v1/health` (vivacité) et `/health/ready` (base de données) |
+| `auth/` | Connexion, refresh rotatif, mot de passe, gardes JWT et permissions globales |
+| `access/` | Catalogue de permissions, rôles système, règle anti-escalade |
+| `users/`, `roles/`, `branches/`, `business/`, `devices/` | Gestion de l'entreprise (permissions dédiées) |
+| `audit/` | Journal d'audit (lecture) et service d'écriture transactionnelle |
+| `provisioning/` | Création d'une entreprise (script éditeur `provision:tenant`) |
 | `bootstrap.ts` | Configuration commune serveur local / serverless |
 
 ### 3.4 Convention d'isolation multi-tenant
@@ -83,8 +88,8 @@ Deux couches **complémentaires** (master prompt §4.3) :
 1. filtrage explicite `tenantId` dans chaque requête métier côté serveur ;
 2. Row-Level Security PostgreSQL, activée par `PrismaService.withTenant(tenantId, fn)`.
 
-Le `tenantId` ne provient **jamais** d'un champ envoyé par le client : il sera dérivé de
-l'identité authentifiée (Phase 1). `withTenant` refuse tout identifiant qui n'est pas un UUID.
+Le `tenantId` ne provient **jamais** d'un champ envoyé par le client : il est dérivé de
+l'identité authentifiée (jeton d'accès → session → appartenance) depuis la Phase 1. `withTenant` refuse tout identifiant qui n'est pas un UUID.
 
 ## 4. Application Flutter
 

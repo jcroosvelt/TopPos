@@ -4,9 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toppos/app/app.dart';
+import 'package:toppos/core/auth/token_store.dart';
+import 'package:toppos/core/config/app_config.dart';
+import 'package:toppos/features/auth/presentation/auth_controller.dart';
 import 'package:toppos/features/system_status/data/health_repository.dart';
 import 'package:toppos/features/system_status/domain/api_health.dart';
 import 'package:toppos/features/system_status/presentation/system_status_providers.dart';
+
+import '../../support/fake_api.dart';
 
 class _FakeRepo implements HealthRepository {
   _FakeRepo(this.responses);
@@ -17,8 +22,21 @@ class _FakeRepo implements HealthRepository {
   Future<ApiHealth> check() async => responses[calls++ % responses.length]();
 }
 
+/// Application avec une session déjà ouverte : l'accueil est atteint sans passer par la connexion.
 Widget app(HealthRepository repository) => ProviderScope(
-  overrides: [healthRepositoryProvider.overrideWithValue(repository)],
+  overrides: [
+    healthRepositoryProvider.overrideWithValue(repository),
+    appConfigProvider.overrideWithValue(
+      const AppConfig(apiBaseUrl: 'http://x/api/v1'),
+    ),
+    httpClientProvider.overrideWithValue(
+      FakeApi((r, i) => jsonResponse(200, sessionJson(refresh: 'refresh-2')))
+          .client,
+    ),
+    tokenStoreProvider.overrideWithValue(
+      MemoryTokenStore()..refreshToken = 'refresh-1',
+    ),
+  ],
   child: const TopPosApp(),
 );
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [Phase 1] — 2026-12-17 — Identité et multi-tenant
+
+### Ajouté
+- **Backend** : authentification (login par code entreprise, JWT + refresh rotatif, verrouillage,
+  mot de passe temporaire), utilisateurs, rôles et permissions (21 permissions, 7 rôles système),
+  succursales, paramètres du commerce, appareils (révocation), journal d'audit, provisionnement
+  éditeur (`npm run provision:tenant`). Migration `20261218000000_auth_foundations` (+ retour arrière).
+- **Flutter** : logo SVG intégré, écran de connexion, changement de mot de passe obligatoire,
+  stockage sécurisé du jeton de rafraîchissement, client HTTP avec renouvellement sur 401, garde de
+  navigation, accueil avec profil et permissions, déconnexion.
+- **Documentation** : ADR-004, API_REFERENCE, SECURITY/DEPLOYMENT/ARCHITECTURE/DATABASE_SCHEMA mis à jour.
+- **Marque** : logo vectorisé (`docs/brand/*.svg`), icônes Android/Web, identifiant d'application `app.toppos.pos`.
+
+### Écarts et décisions
+Un compte appartient à une seule entreprise ; pas de fonction `SECURITY DEFINER` (politique de
+lecture `tenant_slug_lookup`) ; scrypt plutôt qu'argon2id (module natif risqué en serverless) ; pas de
+« mot de passe oublié » par e-mail (aucun service d'envoi configuré).
+
 ## [Phase 0] — 2026-12-17 — Fondations
 
 ### Ajouté

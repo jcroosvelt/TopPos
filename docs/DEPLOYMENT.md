@@ -25,6 +25,8 @@ Vercel (Project → Settings → Environment Variables), une valeur distincte pa
 | `DIRECT_URL` | URL **directe** Neon, rôle propriétaire — migrations uniquement (CI/manuel, pas exposée à l'API) |
 | `CORS_ORIGINS` | origines autorisées (jamais `*` en production : refusé au démarrage) |
 | `SWAGGER_ENABLED` | `false` recommandé en production tant que l'API n'est pas publique |
+| `JWT_SECRET` | **secret** de signature des jetons d'accès (≥ 32 caractères aléatoires, distinct par environnement) |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `PASSWORD_SCRYPT_LOG_N` | durées et coûts d'authentification (défauts : 900 s, 30 j, 5, 15 min, 17) |
 | `DB_POOL_MAX`, `THROTTLE_*`, `LOG_LEVEL` | réglages |
 
 L'application Flutter ne reçoit **jamais** d'identifiants Neon : uniquement `API_BASE_URL`.
@@ -42,6 +44,16 @@ L'application Flutter ne reçoit **jamais** d'identifiants Neon : uniquement `AP
 5. Vérifier : `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname='toppos_app'` → `f | f`.
 
 > Sur Neon, le rôle créé par défaut a des droits étendus : ne pas l'utiliser comme rôle applicatif.
+
+### 3 bis. Créer une entreprise cliente (éditeur uniquement)
+Pas d'inscription publique. Avec `DATABASE_URL` (rôle `toppos_app`) et `JWT_SECRET` définis :
+```bash
+cd backend
+npm run provision:tenant -- --slug demo --name "Demo SARL" --currency HTG \
+  --owner-email patron@exemple.com --owner-name "Jean Patron"
+```
+Le mot de passe temporaire est affiché **une seule fois** : le transmettre par un canal sûr ; le
+propriétaire devra le changer à la première connexion. Génération d'un secret : `openssl rand -base64 48`.
 
 ## 4. API sur Vercel
 

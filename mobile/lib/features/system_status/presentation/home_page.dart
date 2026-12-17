@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
+import '../../auth/domain/auth_models.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../../auth/presentation/brand_logo.dart';
 import '../domain/api_health.dart';
 import 'system_status_providers.dart';
 
@@ -14,20 +17,39 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final health = ref.watch(apiHealthProvider);
+    final auth = ref.watch(authControllerProvider);
+    final profile = auth is Authenticated ? auth.profile : null;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('TopPos')),
+      appBar: AppBar(
+        title: const Text('TopPos'),
+        actions: [
+          if (profile != null)
+            IconButton(
+              tooltip: 'Se déconnecter',
+              icon: const Icon(Icons.logout),
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).logout(),
+            ),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
+              const Center(child: BrandLogo(height: 72)),
+              const SizedBox(height: AppSpacing.md),
               Text(
                 'Point de vente et gestion commerciale',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: AppSpacing.lg),
+              if (profile != null) ...[
+                _ProfileCard(profile: profile),
+                const SizedBox(height: AppSpacing.md),
+              ],
               _ApiStatusCard(
                 health: health,
                 onRetry: () => ref.invalidate(apiHealthProvider),
@@ -111,6 +133,40 @@ class _ApiStatusCard extends StatelessWidget {
               Text('Latence : ${data.latency.inMilliseconds} ms'),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({required this.profile});
+
+  final UserProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final perms = profile.permissions.toList()..sort();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              profile.fullName,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text(profile.email),
+            Text('Rôle : ${profile.roleCode}'),
+            const SizedBox(height: AppSpacing.sm),
+            Text('${perms.length} permission(s)'),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: AppSpacing.xs,
+              children: [for (final p in perms) Chip(label: Text(p))],
+            ),
+          ],
         ),
       ),
     );
