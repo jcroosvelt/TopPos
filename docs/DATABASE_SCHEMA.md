@@ -1,0 +1,108 @@
+# Schéma de base de données
+
+> Statut : **Phase 0** — premier lot multi-tenant. Source de vérité : `backend/prisma/schema.prisma`
+> et `backend/prisma/migrations/`. Mis à jour le 2026-12-17.
+
+## 1. Conventions
+
+| Règle | Application |
+| --- | --- |
+| Identifiants | UUID, générés par la base (`gen_random_uuid()`), sauf opérations de synchronisation (clé d'idempotence fournie par l'appareil) |
+| Dates | `timestamptz` (UTC) |
+| Montants | Aucune colonne monétaire dans ce lot. À venir : `numeric(19,4)` + code devise sur chaque transaction. Jamais de `float` |
+| Appartenance | Toute donnée métier porte `tenant_id` |
+| Intégrité inter-tenants | Clés étrangères **composites** `(tenant_id, id)` : une ligne ne peut pas référencer l'objet d'un autre tenant |
+| Suppression | `ON DELETE RESTRICT` partout (sauf `role_permissions` → `roles` en cascade). Pas de suppression physique de données commerciales |
+| Nommage | tables et colonnes en `snake_case` pluriel ; énumérations PostgreSQL natives |
+
+## 2. Tables du lot Phase 0
+
+```mermaid
+erDiagram
+  tenants ||--o{ businesses : possède
+  tenants ||--o{ branches : possède
+  businesses ||--o{ branches : contient
+  branches ||--o{ devices : héberge
+  tenants ||--o{ roles : définit
+  roles ||--o{ role_permissions : accorde
+  permissions ||--o{ role_permissions : catalogue
+  users ||--o{ memberships : appartient
+  tenants ||--o{ memberships : emploie
+  roles ||--o{ memberships : attribue
+  users ||--o{ refresh_sessions : ouvre
+  devices ||--o{ sync_operations : émet
+  tenants ||--o{ audit_logs : journalise
+  tenants ||--o| installations : "est installé via"
+  client_companies ||--o{ installations : commande
+  installations ||--o{ installation_licenses : sous
+  installation_licenses ||--o{ license_events : historise
+  installations ||--o{ installation_modules : active
+```
+
+### Organisation
+`tenants`, `businesses` (devise de base, fuseau, locale), `branches` (code unique par tenant),
+`devices` (plateforme `android|web`, statut `pending|active|revoked`, révocation cohérente par CHECK).
+
+### Identité et sécurité
+`users` (identité globale, e-mail unique en minuscules, **aucune donnée commerciale**),
+`memberships` (un utilisateur par tenant, rôle + succursale optionnelle), `roles`, `permissions`
+(catalogue global), `role_permissions`, `user_permissions` (exceptions individuelles),
+`refresh_sessions` (hash du jeton uniquement), `audit_logs` (**append-only**).
+
+### Synchronisation
+`sync_operations` : une ligne par opération reçue d'un appareil. `UNIQUE (tenant_id, idempotency_key)`
+garantit qu'une répétition ne peut jamais produire un second effet.
+
+### Administration centrale (éditeur)
+`client_companies`, `installations` (1-1 avec `tenants`), `installation_licenses` (hash de clé,
+période, tolérance hors ligne, plafonds ; **une seule licence active** par installation),
+`license_events` (**append-only**), `installation_modules`.
+Ces tables **ne sont pas** protégées par RLS tenant : elles ne seront atteintes que par des routes
+`/admin/*` réservées au super-administrateur (Phase 7).
+
+## 3. Isolation : matrice RLS
+
+| Table | RLS + FORCE | Politique |
+| --- | :---: | --- |
+| `tenants` | ✅ | `id = app_current_tenant_id()` |
+| `businesses`, `branches`, `devices`, `roles`, `role_permissions`, `memberships`, `user_permissions`, `refresh_sessions`, `audit_logs`, `sync_operations` | ✅ | `tenant_id = app_current_tenant_id()` (lecture **et** écriture) |
+| `users`, `permissions` | ❌ | données globales sans contenu commercial |
+| tables d'administration centrale | ❌ | accès par rôle applicatif uniquement (Phase 7) |
+
+Le contexte est fixé **par transaction** (`set_config('app.tenant_id', …, true)`) ; il ne peut pas
+fuiter vers une autre requête du pool. **Sans contexte, aucune ligne n'est visible** (échec fermé).
+
+Limites à connaître :
+
+- les **superutilisateurs** PostgreSQL contournent toujours la RLS : l'API doit se connecter avec
+  le rôle `toppos_app` (non propriétaire, `NOBYPASSRLS`), jamais avec le rôle des migrations ;
+- RLS protège contre une **requête applicative oubliant son filtre**, pas contre un attaquant
+  capable d'exécuter du SQL arbitraire avec le rôle applicatif ;
+- **Phase 1 — point ouvert :** la connexion d'un utilisateur lit `users` puis `memberships` avant
+  que le tenant soit connu. Prévu : fonction `SECURITY DEFINER` étroite pour ce seul besoin, plutôt
+  qu'un contournement général de la RLS.
+
+## 4. Journaux immuables
+
+`audit_logs` et `license_events` : triggers `BEFORE UPDATE OR DELETE` et `BEFORE TRUNCATE` qui lèvent
+une exception (même pour un superutilisateur), **et** privilèges `SELECT, INSERT` seulement pour
+`toppos_app`. Testé dans `test/db/integrity.db-spec.ts`.
+
+## 5. Contraintes CHECK notables
+
+Devise `^[A-Z]{3}$`, slug de tenant, code de succursale, e-mail en minuscules, cohérence
+révocation d'appareil, expiration de session > création, `attempts >= 0`, clé d'idempotence ≥ 8
+caractères, période de licence cohérente, plafonds ≥ 0.
+
+## 6. Tables prévues (phases suivantes, non créées)
+
+Catalogue (`products`, `categories`, `brands`, `product_variants`, `units`, `barcodes`,
+`price_lists`), stocks (`stock_movements`, `inventories`, …), ventes et paiements (`sales`,
+`sale_items`, `payments`, `cash_sessions`, …), clients/fournisseurs, achats, finances,
+`exchange_rates`, `conflict_records`, `sync_batches`, `sync_cursors`, `device_sync_states`,
+`support_records`, extensions sectorielles. Elles suivront les mêmes conventions et chaque table
+métier devra ajouter sa politique RLS dans sa migration.
+
+## 7. Migrations
+
+Voir [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).

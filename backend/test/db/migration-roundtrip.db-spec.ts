@@ -1,0 +1,71 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from 'pg';
+import { randomDbName, withAdminClient, withDatabase } from './db-env';
+import { dbState } from './helpers';
+
+const root = join(__dirname, '..', '..');
+
+function deploy(url: string): void {
+  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+    cwd: root,
+    env: { ...process.env, DIRECT_URL: url },
+    stdio: 'pipe',
+  });
+}
+
+describe('Migrations versionnées', () => {
+  it('s’appliquent, s’annulent (down.sql) puis se réappliquent sur une base vierge', async () => {
+    const { adminUrl } = dbState();
+    const database = randomDbName('toppos_roundtrip');
+    await withAdminClient(withDatabase(adminUrl, 'postgres'), (c) =>
+      c.query(`CREATE DATABASE ${database}`),
+    );
+    const url = withDatabase(adminUrl, database);
+    try {
+      deploy(url);
+      const count = async () =>
+        withAdminClient(url, async (c: Client) => {
+          const r = await c.query(
+            `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'`,
+          );
+          return r.rows[0].n as number;
+        });
+      const tablesAfterUp = await count();
+      expect(tablesAfterUp).toBeGreaterThanOrEqual(19);
+
+      const down = readFileSync(
+        join(root, 'prisma/rollbacks/20261217000000_init_multi_tenant.down.sql'),
+        'utf8',
+      );
+      await withAdminClient(url, (c) => c.query(down));
+      expect(await count()).toBe(0);
+
+      deploy(url);
+      expect(await count()).toBe(tablesAfterUp);
+    } finally {
+      await withAdminClient(withDatabase(adminUrl, 'postgres'), (c) =>
+        c.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`),
+      );
+    }
+  });
+
+  it('ne présentent aucune dérive par rapport à schema.prisma', () => {
+    const { ownerUrl } = dbState();
+    const out = execFileSync(
+      'npx',
+      [
+        'prisma',
+        'migrate',
+        'diff',
+        '--from-config-datasource',
+        '--to-schema',
+        'prisma/schema.prisma',
+        '--script',
+      ],
+      { cwd: root, env: { ...process.env, DIRECT_URL: ownerUrl }, encoding: 'utf8' },
+    );
+    expect(out).toContain('This is an empty migration');
+  });
+});

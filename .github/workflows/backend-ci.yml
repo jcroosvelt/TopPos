@@ -1,0 +1,64 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths: ['backend/**', '.github/workflows/backend-ci.yml']
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/backend-ci.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    # Base PostgreSQL éphémère, détruite avec le job. Ce mot de passe n'est pas un secret :
+    # il protège uniquement un conteneur jetable inaccessible depuis l'extérieur du runner.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci_throwaway_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://postgres:ci_throwaway_password@localhost:5432/postgres
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+      - run: npx prisma validate
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Tests unitaires et e2e (sans base de données)
+        run: npm test
+      - name: Tests d'intégration PostgreSQL (migrations réelles, RLS, triggers)
+        run: npm run test:db
+      - name: Test de fumée du build serverless
+        run: npm run smoke:dist
+      - name: Audit des dépendances d'exécution (bloquant à partir de « critical »)
+        run: npm audit --omit=dev --audit-level=critical

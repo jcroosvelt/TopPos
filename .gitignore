@@ -1,0 +1,20 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+key.properties
+local.properties
+
+# Dépendances et sorties de build
+node_modules/
+dist/
+coverage/
+build/
+.dart_tool/
+.vercel/
+
+# Divers
+.DS_Store
+*.log
