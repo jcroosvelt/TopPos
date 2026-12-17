@@ -1,8 +1,13 @@
 # Déploiement
 
-> Statut : **préparé, non exécuté**. Le déploiement réel sur Vercel/Neon nécessite la création
-> des projets par le propriétaire du compte (action externe, volontairement non réalisée en Phase 0).
-> Mis à jour le 2026-12-17.
+> Statut : **base Neon créée et migrée (2026-12-17)** ; API Vercel et Web **non déployées**.
+> Projet Neon `toppos` (`still-math-18682079`, aws-us-east-1, PostgreSQL 16, branche `main` par défaut).
+> Les 4 migrations Phase 0–2 y sont appliquées et enregistrées dans `_prisma_migrations`
+> (appliquées via l'outil Neon faute d'accès réseau PostgreSQL depuis la session ; `prisma migrate deploy`
+> les verra comme déjà appliquées). Rôle `toppos_app` créé **sans mot de passe** (connexion impossible
+> tant qu'il n'est pas défini) : le définir dans la console Neon (Roles → Reset password), puis construire
+> `DATABASE_URL` avec l'hôte pooler. Aucun secret n'est versionné ni consigné ici. Aucune entreprise
+> provisionnée pour l'instant.
 
 ## 1. Environnements
 
