@@ -96,6 +96,12 @@ Devise `^[A-Z]{3}$`, slug de tenant, code de succursale, e-mail en minuscules, c
 révocation d'appareil, expiration de session > création, `attempts >= 0`, clé d'idempotence ≥ 8
 caractères, période de licence cohérente, plafonds ≥ 0.
 
+## 5bis. Phase 2 — catalogue et stocks
+Tables `units, categories, brands, suppliers, products, product_variants, barcodes, inventories,
+stock_movements, stock_counts, stock_count_items` : `tenant_id`, RLS forcée (`tenant_isolation`), FK composites
+`(tenant_id, id)`. `stock_movements` en ajout seul (triggers + privilèges), CHECK de signe par type, delta ≠ 0.
+Un seul inventaire ouvert par succursale (index unique partiel). Voir ADR-005.
+
 ## 6. Tables prévues (phases suivantes, non créées)
 
 Catalogue (`products`, `categories`, `brands`, `product_variants`, `units`, `barcodes`,

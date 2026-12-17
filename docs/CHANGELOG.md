@@ -1,5 +1,18 @@
 # Changelog
 
+## [Phase 2] — 2026-12-17 — Catalogue et stocks
+
+### Ajouté
+- **Backend** : unités, catégories (arbre), marques, fournisseurs, produits à variantes, codes-barres,
+  recherche par code (`/variants/lookup`), journal de mouvements (initial, réception, sortie, ajustement,
+  perte, casse), soldes, alertes de stock bas, valorisation, rapprochement solde/journal, inventaires physiques.
+  Migration `20261220000000_catalog_and_stock` (+ retour arrière). Unités de base créées au provisionnement.
+- **Tests** : 32 tests d'intégration PostgreSQL (isolation, permissions, concurrence, idempotence, append-only, RLS).
+- **Documentation** : ADR-005, API_REFERENCE, DATABASE_SCHEMA.
+
+### Non fait
+Voir les limites de l'ADR-005. Interface Flutter du catalogue : non réalisée dans cette étape.
+
 ## [Phase 1] — 2026-12-17 — Identité et multi-tenant
 
 ### Ajouté

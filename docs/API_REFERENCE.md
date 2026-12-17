@@ -40,3 +40,30 @@ Codes d'erreur métier : `invalid_credentials`, `account_locked` (429), `device_
 `users.manage`, `roles.manage`, `branches.manage`, `devices.manage`, `settings.manage`, `audit.view`.
 Rôles système créés par entreprise : owner, admin, manager, cashier, storekeeper, accountant, waiter
 (définis dans `backend/src/access/catalog.ts`, identiques à la migration — vérifié par test).
+
+## Catalogue et stocks (Phase 2)
+Quantités et prix : **chaînes décimales** (`"12.500"`). Écritures de stock : en-tête optionnel `Idempotency-Key`.
+
+| Méthode | Route | Permission | Notes |
+|---|---|---|---|
+| GET | `/units`, `/categories`, `/brands`, `/suppliers` | `products.view` | |
+| POST/PATCH | `/units`, `/categories[/:id]`, `/brands[/:id]` | `products.edit` | `version` requise en PATCH |
+| POST/PATCH | `/suppliers[/:id]` | `purchases.manage` | |
+| GET | `/products`, `/products/:id` | `products.view` | filtres `q`, `categoryId`, pagination |
+| POST | `/products` | `products.create` | avec `variants[]` |
+| PATCH | `/products/:id` | `products.edit` | `version` requise |
+| POST | `/products/:id/variants` | `products.create` | |
+| PATCH | `/variants/:id` | `products.edit` (+ `products.edit_price` pour les prix) | |
+| GET | `/variants/lookup?code=` | `products.view` | code-barres ou SKU exact |
+| POST/DELETE | `/variants/:id/barcodes[/:barcodeId]` | `products.edit` | |
+| POST | `/stock/movements` | `inventory.adjust` | 201 créé / 200 rejeu |
+| GET | `/stock/movements`, `/stock/balances`, `/stock/alerts` | `inventory.view` | |
+| GET | `/stock/valuation`, `/stock/reconciliation` | `reports.view` / `inventory.view` | |
+| POST/GET | `/stock-counts`, `/stock-counts/:id` | `inventory.adjust` / `inventory.view` | |
+| PUT | `/stock-counts/:id/items` | `inventory.adjust` | |
+| POST | `/stock-counts/:id/close`, `/cancel` | `inventory.adjust` | |
+
+Codes d'erreur : `unit_code_taken`, `category_name_taken`, `brand_name_taken`, `supplier_name_taken`, `sku_taken`,
+`barcode_taken`, `insufficient_stock` (409), `initial_stock_exists`, `stock_not_tracked`, `quantity_must_be_integer`,
+`direction_required`, `reason_required`, `invalid_quantity`, `invalid_idempotency_key`, `idempotency_conflict` (422),
+`branch_forbidden` (403), `branch_inactive`, `count_already_open`, `count_not_open`, `permission_denied` (403).
