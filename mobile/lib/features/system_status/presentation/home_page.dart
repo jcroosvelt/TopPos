@@ -50,6 +50,24 @@ class HomePage extends ConsumerWidget {
               if (profile != null) ...[
                 _ProfileCard(profile: profile),
                 const SizedBox(height: AppSpacing.md),
+                if (profile.can('sales.create'))
+                  ListTile(
+                    leading: const Icon(Icons.point_of_sale),
+                    title: const Text('Vente (caisse)'),
+                    onTap: () => context.push('/pos'),
+                  ),
+                if (profile.can('cash.manage'))
+                  ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined),
+                    title: const Text('Session de caisse'),
+                    onTap: () => context.push('/cash'),
+                  ),
+                if (profile.can('sales.view'))
+                  ListTile(
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: const Text('Historique des ventes'),
+                    onTap: () => context.push('/sales'),
+                  ),
                 if (profile.can('products.view'))
                   ListTile(
                     leading: const Icon(Icons.inventory_2_outlined),

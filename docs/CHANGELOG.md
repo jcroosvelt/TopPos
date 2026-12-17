@@ -7,10 +7,10 @@
   (remises, prix de gros, taxes, multi-paiements, monnaie), idempotence, numérotation atomique, annulation,
   retours partiels. Permission `sales.discount` (22 permissions). Migration `20261221000000_cash_and_sales`
   (+ retour arrière). Voir ADR-006.
-- **Flutter** : voir section suivante du compte rendu.
+- **Flutter** : session de caisse (ouverture, rapport, mouvements, clôture avec écart), écran de vente (recherche / code-barres, panier, prix de gros, total estimé en arithmétique entière, paiements multiples, monnaie), clé d'idempotence stable entre essais, reçu, historique, annulation (`sales.cancel`). Messages d'erreur français pour les nouveaux codes.
 
 ### Non réalisé / reporté
-Ventes à crédit et clients, mise en attente, multi-devises, paiement mobile réel, impression, rapports, hors ligne (Phase 4).
+Ventes à crédit et clients, mise en attente, multi-devises, paiement mobile réel, impression, rapports, hors ligne (Phase 4). Interface : remises et retours (l'API les gère ; pas d'écran), lecteur de code-barres caméra.
 Migration Phase 3 non appliquée au projet Neon.
 
 ## [Phase 2] — 2026-12-17 — Catalogue et stocks

@@ -1,0 +1,187 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/theme/app_theme.dart';
+import '../../catalog/presentation/products_page.dart';
+import 'sales_providers.dart';
+
+/// Historique des ventes.
+class SalesHistoryPage extends ConsumerWidget {
+  const SalesHistoryPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sales = ref.watch(salesHistoryProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ventes')),
+      body: sales.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(errorText(e)),
+              const SizedBox(height: AppSpacing.sm),
+              FilledButton(
+                onPressed: () => ref.invalidate(salesHistoryProvider),
+                child: const Text('Réessayer'),
+              ),
+            ],
+          ),
+        ),
+        data: (list) => list.isEmpty
+            ? const Center(child: Text('Aucune vente.'))
+            : ListView(
+                children: [
+                  for (final s in list)
+                    ListTile(
+                      title: Text(s.number),
+                      subtitle: Text(
+                        s.createdAt.toLocal().toString().substring(0, 16),
+                      ),
+                      trailing: Text(
+                        s.isVoided ? 'Annulée · ${s.total}' : s.total,
+                        style: TextStyle(
+                          decoration: s.isVoided
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      onTap: () => context.push('/sales/${s.id}'),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Reçu d'une vente (instantané enregistré) et annulation contrôlée.
+class ReceiptPage extends ConsumerWidget {
+  const ReceiptPage({required this.saleId, super.key});
+
+  final String saleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final receipt = ref.watch(receiptProvider(saleId));
+    final canVoid = profileOf(ref)?.can('sales.cancel') ?? false;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reçu')),
+      body: receipt.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text(errorText(e))),
+        data: (r) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                Text(
+                  r.businessName,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Text(r.branchName, textAlign: TextAlign.center),
+                Text(
+                  '${r.number} · ${r.createdAt.toLocal().toString().substring(0, 16)}',
+                  textAlign: TextAlign.center,
+                ),
+                Text(
+                  'Caissier : ${r.cashierName}',
+                  textAlign: TextAlign.center,
+                ),
+                if (r.isVoided)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Text(
+                      'VENTE ANNULÉE — ${r.voidReason ?? ''}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                const Divider(),
+                for (final l in r.lines)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.name),
+                    subtitle: Text('${l.quantity} × ${l.unitPrice}'),
+                    trailing: Text(l.lineTotal),
+                  ),
+                const Divider(),
+                _line('Sous-total', r.subtotal),
+                _line('Remises', r.discountTotal),
+                _line('Taxes', r.taxTotal),
+                _line('Total ${r.currency}', r.total, bold: true),
+                const Divider(),
+                for (final p in r.payments) _line(p.name, p.amount),
+                _line('Monnaie rendue', r.changeGiven),
+                const SizedBox(height: AppSpacing.md),
+                if (canVoid && !r.isVoided && !r.hasReturns)
+                  OutlinedButton.icon(
+                    onPressed: () => _void(context, ref),
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('Annuler la vente'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _line(String a, String b, {bool bold = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(a),
+        Text(b, style: TextStyle(fontWeight: bold ? FontWeight.bold : null)),
+      ],
+    ),
+  );
+
+  Future<void> _void(BuildContext context, WidgetRef ref) async {
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Annuler la vente'),
+        content: TextField(
+          controller: reason,
+          decoration: const InputDecoration(labelText: 'Motif (obligatoire)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Retour'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Confirmer l'annulation"),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await ref
+          .read(salesRepositoryProvider)
+          .voidSale(saleId, reason.text.trim());
+      ref.invalidate(receiptProvider(saleId));
+      ref.invalidate(salesHistoryProvider);
+      ref.invalidate(cashReportProvider);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errorText(e))));
+      }
+    }
+  }
+}

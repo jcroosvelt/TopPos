@@ -149,6 +149,27 @@ class ApiClient {
         return 'Le suivi de stock est désactivé pour ce produit.';
       case 'quantity_must_be_integer':
         return 'Cette unité n\'accepte pas de quantité décimale.';
+      case 'no_open_session':
+        return "Ouvrez d'abord votre caisse.";
+      case 'session_already_open':
+        return 'Une caisse est déjà ouverte pour vous sur cette succursale.';
+      case 'session_closed':
+        return 'La caisse de cette vente est clôturée.';
+      case 'insufficient_cash':
+        return 'Espèces insuffisantes en caisse.';
+      case 'payment_insufficient':
+        return 'Le montant encaissé est insuffisant.';
+      case 'change_requires_cash':
+        return 'La monnaie ne peut être rendue que sur un paiement en espèces.';
+      case 'amount_precision':
+      case 'invalid_amount':
+        return 'Montant invalide (2 décimales maximum).';
+      case 'sale_already_voided':
+        return 'Cette vente est déjà annulée.';
+      case 'sale_has_returns':
+        return 'Une vente avec retours ne peut pas être annulée.';
+      case 'idempotency_conflict':
+        return 'Cette vente a déjà été enregistrée avec un contenu différent.';
       case 'branch_forbidden':
         return 'Accès refusé à cette succursale.';
       case 'version_conflict':

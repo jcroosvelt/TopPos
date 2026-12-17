@@ -69,6 +69,9 @@ void main() {
   testWidgets('affiche l\'état d\'erreur puis récupère après « Réessayer »', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final repo = _FakeRepo([
       () => throw const HealthCheckException("L'API est injoignable."),
       () => ok,

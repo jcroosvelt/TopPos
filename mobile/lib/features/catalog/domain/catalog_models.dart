@@ -39,6 +39,8 @@ class Variant {
     required this.salePrice,
     required this.costPrice,
     required this.minStock,
+    this.promoPrice,
+    this.wholesalePrice,
   });
 
   factory Variant.fromJson(Map<String, dynamic> j) => Variant(
@@ -52,8 +54,12 @@ class Variant {
     salePrice: j['salePrice'] as String,
     costPrice: j['costPrice'] as String?,
     minStock: j['minStock'] as String,
+    promoPrice: j['promoPrice'] as String?,
+    wholesalePrice: j['wholesalePrice'] as String?,
   );
 
+  final String? promoPrice;
+  final String? wholesalePrice;
   final String id;
   final String? name;
   final String sku;
@@ -71,6 +77,7 @@ class Product {
     required this.trackStock,
     required this.isActive,
     required this.variants,
+    this.taxRate = '0',
   });
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -79,6 +86,7 @@ class Product {
     unit: UnitRef.fromJson(j['unit'] as Map<String, dynamic>),
     trackStock: j['trackStock'] as bool,
     isActive: j['isActive'] as bool,
+    taxRate: (j['taxRate'] as String?) ?? '0',
     variants: [
       for (final v in j['variants'] as List<dynamic>)
         Variant.fromJson(v as Map<String, dynamic>),
@@ -91,6 +99,7 @@ class Product {
   final bool trackStock;
   final bool isActive;
   final List<Variant> variants;
+  final String taxRate;
 }
 
 class StockBalance {

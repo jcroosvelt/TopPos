@@ -9,6 +9,9 @@ import '../features/auth/presentation/login_page.dart';
 import '../features/catalog/presentation/product_form_page.dart';
 import '../features/catalog/presentation/products_page.dart';
 import '../features/catalog/presentation/stock_page.dart';
+import '../features/sales/presentation/cash_page.dart';
+import '../features/sales/presentation/pos_page.dart';
+import '../features/sales/presentation/sales_history_page.dart';
 import '../features/system_status/presentation/home_page.dart';
 
 abstract final class AppRoutes {
@@ -18,6 +21,9 @@ abstract final class AppRoutes {
   static const products = '/products';
   static const newProduct = '/products/new';
   static const stock = '/stock';
+  static const pos = '/pos';
+  static const cash = '/cash';
+  static const sales = '/sales';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
@@ -65,6 +71,23 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.stock,
         builder: (context, state) => const StockPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.pos,
+        builder: (context, state) => const PosPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.cash,
+        builder: (context, state) => const CashPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.sales,
+        builder: (context, state) => const SalesHistoryPage(),
+      ),
+      GoRoute(
+        path: '/sales/:id',
+        builder: (context, state) =>
+            ReceiptPage(saleId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: AppRoutes.login,
