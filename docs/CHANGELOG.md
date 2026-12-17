@@ -7,11 +7,13 @@
   recherche par code (`/variants/lookup`), journal de mouvements (initial, réception, sortie, ajustement,
   perte, casse), soldes, alertes de stock bas, valorisation, rapprochement solde/journal, inventaires physiques.
   Migration `20261220000000_catalog_and_stock` (+ retour arrière). Unités de base créées au provisionnement.
+- **Flutter** : liste/recherche des produits, création de produit (une variante), soldes et alertes par succursale, saisie de mouvements avec clé d'idempotence, menus selon permissions (4 tests).
+- **Propriétaire** : le propriétaire provisionné n'est plus rattaché à une succursale (accès à toutes).
 - **Tests** : 32 tests d'intégration PostgreSQL (isolation, permissions, concurrence, idempotence, append-only, RLS).
 - **Documentation** : ADR-005, API_REFERENCE, DATABASE_SCHEMA.
 
 ### Non fait
-Voir les limites de l'ADR-005. Interface Flutter du catalogue : non réalisée dans cette étape.
+Voir les limites de l'ADR-005. Variantes multiples, modification de produit, inventaire physique et historique des mouvements dans l'interface Flutter (disponibles via l'API).
 
 ## [Phase 1] — 2026-12-17 — Identité et multi-tenant
 

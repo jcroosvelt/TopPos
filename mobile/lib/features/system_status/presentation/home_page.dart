@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
@@ -49,6 +50,18 @@ class HomePage extends ConsumerWidget {
               if (profile != null) ...[
                 _ProfileCard(profile: profile),
                 const SizedBox(height: AppSpacing.md),
+                if (profile.can('products.view'))
+                  ListTile(
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: const Text('Produits'),
+                    onTap: () => context.push('/products'),
+                  ),
+                if (profile.can('inventory.view'))
+                  ListTile(
+                    leading: const Icon(Icons.warehouse_outlined),
+                    title: const Text('Stock'),
+                    onTap: () => context.push('/stock'),
+                  ),
               ],
               _ApiStatusCard(
                 health: health,

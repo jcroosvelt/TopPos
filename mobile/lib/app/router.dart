@@ -6,12 +6,18 @@ import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/brand_logo.dart';
 import '../features/auth/presentation/change_password_page.dart';
 import '../features/auth/presentation/login_page.dart';
+import '../features/catalog/presentation/product_form_page.dart';
+import '../features/catalog/presentation/products_page.dart';
+import '../features/catalog/presentation/stock_page.dart';
 import '../features/system_status/presentation/home_page.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
   static const login = '/login';
   static const changePassword = '/change-password';
+  static const products = '/products';
+  static const newProduct = '/products/new';
+  static const stock = '/stock';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
@@ -47,6 +53,18 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.home,
         builder: (context, state) => const _HomeGate(),
+      ),
+      GoRoute(
+        path: AppRoutes.products,
+        builder: (context, state) => const ProductsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.newProduct,
+        builder: (context, state) => const ProductFormPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.stock,
+        builder: (context, state) => const StockPage(),
       ),
       GoRoute(
         path: AppRoutes.login,

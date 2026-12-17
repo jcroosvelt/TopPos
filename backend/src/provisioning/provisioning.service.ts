@@ -116,7 +116,7 @@ export class ProvisioningService {
             tenantId,
             userId: user.id,
             roleId: ownerRoleId,
-            branchId: branch.id,
+            branchId: null, // le propriétaire n'est rattaché à aucune succursale : accès à toutes
             status: 'active',
           },
         });

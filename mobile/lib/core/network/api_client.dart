@@ -45,12 +45,13 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool authenticated = true,
+    Map<String, String>? headers,
   }) async {
-    var response = await _once(method, path, body, authenticated);
+    var response = await _once(method, path, body, authenticated, headers);
     if (response.statusCode == 401 && authenticated && onUnauthorized != null) {
       final renewed = await onUnauthorized!();
       if (renewed != null) {
-        response = await _once(method, path, body, authenticated);
+        response = await _once(method, path, body, authenticated, headers);
       }
     }
     return _decode(response);
@@ -61,9 +62,11 @@ class ApiClient {
     String path,
     Map<String, dynamic>? body,
     bool authenticated,
+    Map<String, String>? headers,
   ) async {
     final request = http.Request(method, Uri.parse('$_baseUrl$path'))
       ..headers['Accept'] = 'application/json';
+    if (headers != null) request.headers.addAll(headers);
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -95,7 +98,11 @@ class ApiClient {
     if (text.isNotEmpty) {
       try {
         final decoded = jsonDecode(text);
-        if (decoded is Map<String, dynamic>) json = decoded;
+        if (decoded is Map<String, dynamic>) {
+          json = decoded;
+        } else if (decoded is List) {
+          json = {'items': decoded}; // réponses de type liste
+        }
       } on FormatException {
         json = null;
       }
@@ -130,6 +137,22 @@ class ApiClient {
         return 'Mot de passe trop faible.';
       case 'invalid_current_password':
         return 'Le mot de passe actuel est incorrect.';
+      case 'sku_taken':
+        return 'Ce SKU est déjà utilisé.';
+      case 'barcode_taken':
+        return 'Ce code-barres est déjà utilisé.';
+      case 'insufficient_stock':
+        return 'Stock insuffisant pour cette sortie.';
+      case 'initial_stock_exists':
+        return 'Le stock initial a déjà été saisi pour cet article.';
+      case 'stock_not_tracked':
+        return 'Le suivi de stock est désactivé pour ce produit.';
+      case 'quantity_must_be_integer':
+        return 'Cette unité n\'accepte pas de quantité décimale.';
+      case 'branch_forbidden':
+        return 'Accès refusé à cette succursale.';
+      case 'version_conflict':
+        return "Modifié entre-temps par quelqu'un d'autre. Rechargez puis réessayez.";
     }
     if (status == 403) {
       return "Vous n'avez pas l'autorisation d'effectuer cette action.";
