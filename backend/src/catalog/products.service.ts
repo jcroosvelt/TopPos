@@ -56,6 +56,7 @@ function presentProduct(p: ProductRow) {
     unit: { id: p.unit.id, code: p.unit.code, allowDecimal: p.unit.allowDecimal },
     imageUrl: p.imageUrl,
     trackStock: p.trackStock,
+    taxRate: p.taxRate.toFixed(4),
     isActive: p.isActive,
     version: p.version,
     variants: p.variants.map(presentVariant),
@@ -166,6 +167,7 @@ export class ProductsService {
             supplierId: dto.supplierId,
             imageUrl: dto.imageUrl,
             trackStock: dto.trackStock ?? true,
+            ...(dto.taxRate !== undefined ? { taxRate: dec(dto.taxRate) } : {}),
           },
         });
         for (const v of dto.variants) await this.createVariant(tx, auth.tenantId, product.id, v);
@@ -240,6 +242,7 @@ export class ProductsService {
           ...(dto.unitId !== undefined ? { unitId: dto.unitId } : {}),
           ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
           ...(dto.trackStock !== undefined ? { trackStock: dto.trackStock } : {}),
+          ...(dto.taxRate !== undefined ? { taxRate: dec(dto.taxRate) } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
           version: { increment: 1 },
         },

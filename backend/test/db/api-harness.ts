@@ -39,7 +39,9 @@ export class ApiHarness {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule.register(env)],
     }).compile();
-    this.app = moduleRef.createNestApplication({ logger: false });
+    this.app = moduleRef.createNestApplication({
+      logger: process.env.HARNESS_LOG ? ['error'] : false,
+    });
     configureApp(this.app, env);
     await this.app.init();
     this.http = this.app.getHttpServer();

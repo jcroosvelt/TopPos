@@ -1,0 +1,734 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import type { AuthContext } from '../auth/auth.types';
+import { dec, qtyOut, roundMoney } from '../common/decimal';
+import { pageArgs } from '../common/pagination';
+import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
+import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
+import { StockService } from '../stock/stock.service';
+import { CashService } from './cash.service';
+import {
+  CreateReturnDto,
+  CreateSaleDto,
+  PriceTier,
+  SaleListQuery,
+  VoidSaleDto,
+} from './dto/sales.dto';
+import { money, parseAmount } from './money';
+
+const saleInclude = {
+  lines: { orderBy: { position: 'asc' } },
+  payments: { orderBy: { createdAt: 'asc' } },
+  branch: true,
+  returns: { include: { lines: true }, orderBy: { createdAt: 'asc' } },
+} satisfies Prisma.SaleInclude;
+type SaleFull = Prisma.SaleGetPayload<{ include: typeof saleInclude }>;
+
+const fail = (code: string, message: string) => new UnprocessableEntityException({ code, message });
+const conflict = (code: string, message: string) => new ConflictException({ code, message });
+
+function badKey(): never {
+  throw fail(
+    'idempotency_key_required',
+    'En-tête Idempotency-Key obligatoire (8 à 128 caractères : lettres, chiffres, . _ : -).',
+  );
+}
+
+@Injectable()
+export class SalesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly stock: StockService,
+    private readonly cash: CashService,
+  ) {}
+
+  private assertBranch(auth: AuthContext, branchId: string): void {
+    if (auth.branchId && auth.branchId !== branchId) {
+      throw new ForbiddenException({
+        code: 'branch_forbidden',
+        message: "Vous n'avez pas accès à cette succursale.",
+      });
+    }
+  }
+
+  /** Numérotation atomique par succursale et par type de document. */
+  private async nextNumber(
+    tx: TenantTransaction,
+    tenantId: string,
+    branch: { id: string; code: string },
+    kind: 'sale' | 'return',
+  ): Promise<string> {
+    const rows = await tx.$queryRaw<Array<{ last_value: number }>>`
+      INSERT INTO document_sequences (tenant_id, branch_id, kind, last_value)
+      VALUES (${tenantId}::uuid, ${branch.id}::uuid, ${kind}, 1)
+      ON CONFLICT (tenant_id, branch_id, kind)
+      DO UPDATE SET last_value = document_sequences.last_value + 1
+      RETURNING last_value`;
+    const prefix = kind === 'sale' ? 'V' : 'R';
+    return `${prefix}-${branch.code}-${String(rows[0].last_value).padStart(6, '0')}`;
+  }
+
+  // ───────────── Création ─────────────
+
+  async create(auth: AuthContext, dto: CreateSaleDto, key: string | undefined) {
+    if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
+    const wantsDiscount = dto.lines.some(
+      (l) => l.discountAmount !== undefined || l.discountPercent !== undefined,
+    );
+    if (wantsDiscount && !auth.permissions.has('sales.discount')) {
+      throw new ForbiddenException({
+        code: 'permission_denied',
+        message: "Vous n'avez pas l'autorisation d'accorder une remise.",
+      });
+    }
+    const run = () =>
+      this.prisma.withTenant(auth.tenantId, (tx) => this.createInTx(tx, auth, dto, key));
+    try {
+      return await run();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        return run(); // course sur la même clé : la seconde requête retrouve la vente
+      }
+      throw e;
+    }
+  }
+
+  private async createInTx(
+    tx: TenantTransaction,
+    auth: AuthContext,
+    dto: CreateSaleDto,
+    key: string,
+  ) {
+    const tenantId = auth.tenantId;
+
+    const existing = await tx.sale.findFirst({
+      where: { tenantId, idempotencyKey: key },
+      include: saleInclude,
+    });
+    if (existing) {
+      // Même clé : même contenu exigé (articles, quantités, montant remis), sinon refus explicite.
+      const sig = (rows: Array<{ variantId: string; quantity: string }>) =>
+        rows
+          .map((r) => `${r.variantId}:${dec(r.quantity).toFixed(3)}`)
+          .sort()
+          .join('|');
+      const same =
+        sig(
+          existing.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity.toString() })),
+        ) === sig(dto.lines) &&
+        existing.tendered.equals(dto.payments.reduce((a, p) => a.plus(dec(p.amount)), dec(0)));
+      if (!same) {
+        throw fail(
+          'idempotency_conflict',
+          'Cette Idempotency-Key a déjà servi pour une vente différente.',
+        );
+      }
+      return { ...(await this.present(tx, existing)), replayed: true };
+    }
+
+    const session = await this.cash.findOpenFor(tx, auth);
+    if (!session) {
+      throw conflict('no_open_session', "Ouvrez d'abord votre caisse pour enregistrer une vente.");
+    }
+    const branch = await tx.branch.findFirstOrThrow({ where: { id: session.branchId, tenantId } });
+    if (!branch.isActive) throw conflict('branch_inactive', 'Succursale désactivée.');
+    const business = await tx.business.findFirstOrThrow({ where: { tenantId } });
+
+    // ── Lignes : prix, remise, taxe (arrondi demi vers le haut à 2 décimales, ligne par ligne) ──
+    const lines: Prisma.SaleLineUncheckedCreateWithoutSaleInput[] = [];
+    let subtotal = dec(0);
+    let discountTotal = dec(0);
+    let taxTotal = dec(0);
+    let position = 0;
+    for (const l of dto.lines) {
+      const variant = await tx.productVariant.findFirst({
+        where: { id: l.variantId, tenantId },
+        include: { product: { include: { unit: true } } },
+      });
+      if (!variant || !variant.isActive || !variant.product.isActive) {
+        throw new NotFoundException('Article introuvable ou inactif');
+      }
+      const qty = dec(l.quantity);
+      if (qty.lte(0)) throw fail('invalid_quantity', 'La quantité doit être > 0.');
+      if (!variant.product.unit.allowDecimal && !qty.mod(1).isZero()) {
+        throw fail(
+          'quantity_must_be_integer',
+          `L'unité « ${variant.product.unit.code} » n'accepte que des quantités entières.`,
+        );
+      }
+      let price = variant.promoPrice ?? variant.salePrice;
+      if (l.priceTier === PriceTier.wholesale) {
+        if (!variant.wholesalePrice) {
+          throw fail('no_wholesale_price', `Pas de prix de gros pour « ${variant.product.name} ».`);
+        }
+        price = variant.wholesalePrice;
+      }
+      if (l.discountAmount !== undefined && l.discountPercent !== undefined) {
+        throw fail('discount_conflict', 'Remise en montant et en pourcentage : choisissez-en une.');
+      }
+      const gross = roundMoney(qty.mul(price));
+      let discount = dec(0);
+      if (l.discountAmount !== undefined) discount = parseAmount(l.discountAmount, 'Remise', true);
+      if (l.discountPercent !== undefined) {
+        discount = roundMoney(gross.mul(dec(l.discountPercent)).div(100));
+      }
+      if (discount.gt(gross))
+        throw fail('discount_too_high', 'La remise dépasse le montant de la ligne.');
+      const net = gross.minus(discount);
+      const tax = roundMoney(net.mul(variant.product.taxRate).div(100));
+      subtotal = subtotal.plus(gross);
+      discountTotal = discountTotal.plus(discount);
+      taxTotal = taxTotal.plus(tax);
+      lines.push({
+        position: position++,
+        variantId: variant.id,
+        productName: variant.product.name,
+        variantName: variant.name,
+        sku: variant.sku,
+        trackStock: variant.product.trackStock,
+        quantity: qty,
+        unitPrice: price,
+        costPrice: variant.costPrice,
+        discountAmount: discount,
+        taxRate: variant.product.taxRate,
+        netAmount: net,
+        taxAmount: tax,
+        lineTotal: net.plus(tax),
+      });
+    }
+    const total = subtotal.minus(discountTotal).plus(taxTotal);
+    if (total.lte(0)) throw fail('total_must_be_positive', 'Le total de la vente doit être > 0.');
+
+    // ── Paiements : équilibrés ; la monnaie n'est rendue qu'en espèces ──
+    const methods = await tx.paymentMethod.findMany({
+      where: { tenantId, id: { in: dto.payments.map((p) => p.methodId) } },
+    });
+    const methodById = new Map(methods.map((m) => [m.id, m]));
+    let tendered = dec(0);
+    let cashTendered = dec(0);
+    for (const p of dto.payments) {
+      const m = methodById.get(p.methodId);
+      if (!m) throw new NotFoundException('Moyen de paiement introuvable');
+      if (!m.isActive) throw conflict('payment_method_inactive', `« ${m.name} » est désactivé.`);
+      const amount = parseAmount(p.amount, 'Paiement');
+      tendered = tendered.plus(amount);
+      if (m.kind === 'cash') cashTendered = cashTendered.plus(amount);
+    }
+    if (tendered.lt(total)) {
+      throw fail(
+        'payment_insufficient',
+        `Paiement insuffisant : reste ${money(total.minus(tendered))}.`,
+      );
+    }
+    const change = tendered.minus(total);
+    if (change.gt(cashTendered)) {
+      throw fail('change_requires_cash', "La monnaie ne peut être rendue qu'en espèces.");
+    }
+
+    const number = await this.nextNumber(tx, tenantId, branch, 'sale');
+    const sale = await tx.sale.create({
+      data: {
+        tenantId,
+        branchId: branch.id,
+        sessionId: session.id,
+        cashierUserId: auth.userId,
+        number,
+        currency: business.baseCurrency,
+        exchangeRate: 1,
+        subtotal,
+        discountTotal,
+        taxTotal,
+        total,
+        tendered,
+        changeGiven: change,
+        note: dto.note?.trim() ?? null,
+        idempotencyKey: key,
+      },
+    });
+
+    await tx.saleLine.createMany({
+      data: lines.map((l) => ({ ...l, tenantId, saleId: sale.id })),
+    });
+    await tx.salePayment.createMany({
+      data: dto.payments.map((p) => {
+        const m = methodById.get(p.methodId)!;
+        return {
+          tenantId,
+          saleId: sale.id,
+          methodId: m.id,
+          methodCode: m.code,
+          methodKind: m.kind,
+          amount: dec(p.amount),
+        };
+      }),
+    });
+
+    // ── Stock : une sortie par ligne suivie (ordre stable : pas d'interblocage) ──
+    const stockLines = [...lines]
+      .filter((l) => l.trackStock)
+      .sort((a, b) => a.variantId.localeCompare(b.variantId));
+    for (const l of stockLines) {
+      await this.stock.applyMovement(tx, auth, {
+        branchId: branch.id,
+        variantId: l.variantId,
+        type: 'issue',
+        delta: dec(l.quantity as Prisma.Decimal).neg(),
+        unitCost: l.costPrice as Prisma.Decimal,
+        reference: number,
+        reason: null,
+      });
+    }
+
+    // ── Écriture de caisse : espèces nettes encaissées ──
+    const cashNet = cashTendered.minus(change);
+    if (cashNet.gt(0)) {
+      await tx.cashMovement.create({
+        data: {
+          tenantId,
+          sessionId: session.id,
+          type: 'sale',
+          amount: cashNet,
+          saleId: sale.id,
+          actorUserId: auth.userId,
+        },
+      });
+    }
+
+    await this.audit.record(tx, {
+      tenantId,
+      actorUserId: auth.userId,
+      deviceId: auth.deviceId,
+      branchId: branch.id,
+      action: 'sale.created',
+      entityType: 'sale',
+      entityId: sale.id,
+      after: { number, total: money(total), discount: money(discountTotal), lines: lines.length },
+    });
+
+    const full = await tx.sale.findFirstOrThrow({
+      where: { id: sale.id, tenantId },
+      include: saleInclude,
+    });
+    return { ...(await this.present(tx, full)), replayed: false };
+  }
+
+  // ───────────── Lecture ─────────────
+
+  async list(auth: AuthContext, q: SaleListQuery) {
+    if (q.branchId) this.assertBranch(auth, q.branchId);
+    const where: Prisma.SaleWhereInput = {
+      tenantId: auth.tenantId,
+      ...((q.branchId ?? auth.branchId) ? { branchId: q.branchId ?? auth.branchId! } : {}),
+      ...(q.sessionId ? { sessionId: q.sessionId } : {}),
+      ...(q.status ? { status: q.status as 'completed' | 'voided' } : {}),
+      ...(q.from || q.to
+        ? {
+            createdAt: {
+              ...(q.from ? { gte: new Date(`${q.from}T00:00:00.000Z`) } : {}),
+              ...(q.to
+                ? { lt: new Date(new Date(`${q.to}T00:00:00.000Z`).getTime() + 86_400_000) }
+                : {}),
+            },
+          }
+        : {}),
+    };
+    const [rows, total] = await this.prisma.withTenant(auth.tenantId, (tx) =>
+      Promise.all([
+        tx.sale.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          ...pageArgs(q),
+        }),
+        tx.sale.count({ where }),
+      ]),
+    );
+    return {
+      items: rows.map((s) => ({
+        id: s.id,
+        number: s.number,
+        status: s.status,
+        branchId: s.branchId,
+        cashierUserId: s.cashierUserId,
+        currency: s.currency,
+        total: money(s.total),
+        createdAt: s.createdAt,
+      })),
+      page: q.page,
+      pageSize: q.pageSize,
+      total,
+    };
+  }
+
+  async get(auth: AuthContext, id: string) {
+    return this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const sale = await this.load(tx, auth, id);
+      return this.present(tx, sale);
+    });
+  }
+
+  private async load(tx: TenantTransaction, auth: AuthContext, id: string): Promise<SaleFull> {
+    const sale = await tx.sale.findFirst({
+      where: { id, tenantId: auth.tenantId },
+      include: saleInclude,
+    });
+    if (!sale) throw new NotFoundException('Vente introuvable');
+    this.assertBranch(auth, sale.branchId);
+    return sale;
+  }
+
+  /** Vue « reçu » : tout ce qu'il faut pour imprimer, issu de l'instantané enregistré (jamais recalculé). */
+  private async present(tx: TenantTransaction, s: SaleFull) {
+    const business = await tx.business.findFirstOrThrow({ where: { tenantId: s.tenantId } });
+    const cashier = await tx.user.findFirst({
+      where: { tenantId: s.tenantId, id: s.cashierUserId },
+      select: { id: true, fullName: true },
+    });
+    const methodName = new Map(
+      (await tx.paymentMethod.findMany({ where: { tenantId: s.tenantId } })).map((m) => [
+        m.id,
+        m.name,
+      ]),
+    );
+    return {
+      id: s.id,
+      number: s.number,
+      status: s.status,
+      createdAt: s.createdAt,
+      business: { name: business.tradeName ?? business.name },
+      branch: { id: s.branch.id, code: s.branch.code, name: s.branch.name },
+      cashier: cashier ? { id: cashier.id, name: cashier.fullName } : null,
+      sessionId: s.sessionId,
+      currency: s.currency,
+      exchangeRate: s.exchangeRate.toFixed(8),
+      subtotal: money(s.subtotal),
+      discountTotal: money(s.discountTotal),
+      taxTotal: money(s.taxTotal),
+      total: money(s.total),
+      tendered: money(s.tendered),
+      changeGiven: money(s.changeGiven),
+      note: s.note,
+      voidedAt: s.voidedAt,
+      voidReason: s.voidReason,
+      lines: s.lines.map((l) => ({
+        id: l.id,
+        variantId: l.variantId,
+        productName: l.productName,
+        variantName: l.variantName,
+        sku: l.sku,
+        quantity: qtyOut(l.quantity),
+        unitPrice: money(l.unitPrice),
+        discountAmount: money(l.discountAmount),
+        taxRate: l.taxRate.toFixed(4),
+        netAmount: money(l.netAmount),
+        taxAmount: money(l.taxAmount),
+        lineTotal: money(l.lineTotal),
+      })),
+      payments: s.payments.map((p) => ({
+        method: p.methodCode,
+        methodName: methodName.get(p.methodId) ?? p.methodCode,
+        kind: p.methodKind,
+        amount: money(p.amount),
+        entry: p.entry, // `manual` : saisi par le caissier, non confirmé par un prestataire
+      })),
+      returns: s.returns.map((r) => ({
+        id: r.id,
+        number: r.number,
+        reason: r.reason,
+        refundTotal: money(r.refundTotal),
+        createdAt: r.createdAt,
+        lines: r.lines.map((l) => ({
+          saleLineId: l.saleLineId,
+          quantity: qtyOut(l.quantity),
+          amount: money(l.amount),
+        })),
+      })),
+    };
+  }
+
+  // ───────────── Annulation contrôlée ─────────────
+
+  async voidSale(auth: AuthContext, id: string, dto: VoidSaleDto) {
+    return this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const sale = await this.load(tx, auth, id);
+      if (sale.status === 'voided') throw conflict('sale_already_voided', 'Vente déjà annulée.');
+      if (sale.returns.length > 0) {
+        throw conflict('sale_has_returns', 'Une vente avec retours ne peut pas être annulée.');
+      }
+      const session = await tx.cashSession.findFirstOrThrow({
+        where: { id: sale.sessionId, tenantId: auth.tenantId },
+      });
+      if (session.status !== 'open') {
+        throw conflict(
+          'session_closed',
+          'La caisse de cette vente est clôturée : utilisez un retour avec remboursement.',
+        );
+      }
+      // Remise en stock (ordre stable), puis contre-passation des espèces encaissées.
+      const tracked = sale.lines
+        .filter((l) => l.trackStock)
+        .sort((a, b) => a.variantId.localeCompare(b.variantId));
+      for (const l of tracked) {
+        await this.stock.applyMovement(tx, auth, {
+          branchId: sale.branchId,
+          variantId: l.variantId,
+          type: 'receipt',
+          delta: l.quantity,
+          unitCost: l.costPrice,
+          reference: `annulation ${sale.number}`,
+          reason: dto.reason.trim(),
+        });
+      }
+      const saleCash = await tx.cashMovement.findFirst({
+        where: { tenantId: auth.tenantId, saleId: sale.id, type: 'sale' },
+      });
+      if (saleCash) {
+        await tx.cashMovement.create({
+          data: {
+            tenantId: auth.tenantId,
+            sessionId: sale.sessionId,
+            type: 'refund',
+            amount: saleCash.amount.neg(),
+            saleId: sale.id,
+            reason: `annulation ${sale.number}`,
+            actorUserId: auth.userId,
+          },
+        });
+      }
+      await tx.sale.update({
+        where: { tenantId_id: { tenantId: auth.tenantId, id: sale.id } },
+        data: {
+          status: 'voided',
+          voidedAt: new Date(),
+          voidedBy: auth.userId,
+          voidReason: dto.reason.trim(),
+        },
+      });
+      await this.audit.record(tx, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        deviceId: auth.deviceId,
+        branchId: sale.branchId,
+        action: 'sale.voided',
+        entityType: 'sale',
+        entityId: sale.id,
+        before: { status: 'completed', total: money(sale.total) },
+        after: { status: 'voided', reason: dto.reason.trim() },
+      });
+      return this.present(tx, await this.load(tx, auth, id));
+    });
+  }
+
+  // ───────────── Retours et remboursements ─────────────
+
+  async createReturn(auth: AuthContext, id: string, dto: CreateReturnDto, key: string | undefined) {
+    if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
+    const run = () =>
+      this.prisma.withTenant(auth.tenantId, (tx) => this.returnInTx(tx, auth, id, dto, key));
+    try {
+      return await run();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return run();
+      throw e;
+    }
+  }
+
+  private async returnInTx(
+    tx: TenantTransaction,
+    auth: AuthContext,
+    id: string,
+    dto: CreateReturnDto,
+    key: string,
+  ) {
+    const tenantId = auth.tenantId;
+    const sale = await this.load(tx, auth, id);
+
+    const prior = await tx.saleReturn.findFirst({
+      where: { tenantId, idempotencyKey: key },
+      include: { lines: true },
+    });
+    if (prior) {
+      if (prior.saleId !== sale.id) {
+        throw fail(
+          'idempotency_conflict',
+          'Cette Idempotency-Key a déjà servi pour une autre opération.',
+        );
+      }
+      return this.presentReturn(prior, true);
+    }
+
+    if (sale.status === 'voided') throw conflict('sale_voided', 'Cette vente est annulée.');
+    const method = await tx.paymentMethod.findFirst({
+      where: { id: dto.refundMethodId, tenantId },
+    });
+    if (!method) throw new NotFoundException('Moyen de remboursement introuvable');
+    if (!method.isActive)
+      throw conflict('payment_method_inactive', `« ${method.name} » est désactivé.`);
+
+    const returned = await tx.saleReturnLine.groupBy({
+      by: ['saleLineId'],
+      where: { tenantId, ret: { saleId: sale.id } },
+      _sum: { quantity: true, amount: true },
+    });
+    const soFar = new Map(returned.map((r) => [r.saleLineId, r._sum]));
+
+    const seen = new Set<string>();
+    const out: Array<{
+      line: (typeof sale.lines)[number];
+      qty: Prisma.Decimal;
+      amount: Prisma.Decimal;
+    }> = [];
+    let refundTotal = dec(0);
+    for (const l of dto.lines) {
+      if (seen.has(l.saleLineId))
+        throw fail('duplicate_line', "Une ligne ne peut figurer qu'une fois par retour.");
+      seen.add(l.saleLineId);
+      const line = sale.lines.find((x) => x.id === l.saleLineId);
+      if (!line) throw new NotFoundException('Ligne de vente introuvable');
+      const qty = dec(l.quantity);
+      if (qty.lte(0)) throw fail('invalid_quantity', 'La quantité doit être > 0.');
+      const done = soFar.get(line.id);
+      const doneQty = dec(done?.quantity ?? 0);
+      const doneAmount = dec(done?.amount ?? 0);
+      const eligible = line.quantity.minus(doneQty);
+      if (qty.gt(eligible)) {
+        throw fail(
+          'return_exceeds_sold',
+          `« ${line.productName} » : ${qtyOut(eligible)} retournable(s), ${qtyOut(qty)} demandé(s).`,
+        );
+      }
+      // Le dernier retour d'une ligne reçoit le reliquat exact : jamais de dérive d'arrondi.
+      const amount = qty.equals(eligible)
+        ? line.lineTotal.minus(doneAmount)
+        : roundMoney(line.lineTotal.mul(qty).div(line.quantity));
+      out.push({ line, qty, amount });
+      refundTotal = refundTotal.plus(amount);
+    }
+    if (refundTotal.lte(0))
+      throw fail('refund_must_be_positive', 'Le remboursement doit être > 0.');
+
+    // Plafond global : jamais plus que le total encaissé de la vente.
+    const alreadyRefunded = sale.returns.reduce((a, r) => a.plus(r.refundTotal), dec(0));
+    if (alreadyRefunded.plus(refundTotal).gt(sale.total)) {
+      throw fail('refund_exceeds_paid', 'Le remboursement dépasse le montant encaissé.');
+    }
+
+    const branch = sale.branch;
+    let session = await this.cash.findOpenFor(tx, auth, sale.branchId);
+    if (method.kind === 'cash') {
+      if (!session) {
+        throw conflict('no_open_session', 'Ouvrez votre caisse pour rembourser en espèces.');
+      }
+      const report = await this.cash.report(auth, session.id);
+      if (dec(report.cash.expected).lt(refundTotal)) {
+        throw conflict(
+          'insufficient_cash',
+          'Espèces insuffisantes en caisse pour ce remboursement.',
+        );
+      }
+    }
+    session = session ?? null;
+
+    const number = await this.nextNumber(tx, tenantId, branch, 'return');
+    const ret = await tx.saleReturn.create({
+      data: {
+        tenantId,
+        saleId: sale.id,
+        number,
+        reason: dto.reason.trim(),
+        refundTotal,
+        refundMethodId: method.id,
+        sessionId: session?.id ?? null,
+        createdBy: auth.userId,
+        idempotencyKey: key,
+      },
+    });
+    await tx.saleReturnLine.createMany({
+      data: out.map((o) => ({
+        tenantId,
+        returnId: ret.id,
+        saleLineId: o.line.id,
+        quantity: o.qty,
+        amount: o.amount,
+      })),
+    });
+
+    const tracked = out
+      .filter((o) => o.line.trackStock)
+      .sort((a, b) => a.line.variantId.localeCompare(b.line.variantId));
+    for (const o of tracked) {
+      await this.stock.applyMovement(tx, auth, {
+        branchId: sale.branchId,
+        variantId: o.line.variantId,
+        type: 'receipt',
+        delta: o.qty,
+        unitCost: o.line.costPrice,
+        reference: `retour ${number}`,
+        reason: dto.reason.trim(),
+      });
+    }
+    if (method.kind === 'cash' && session) {
+      await tx.cashMovement.create({
+        data: {
+          tenantId,
+          sessionId: session.id,
+          type: 'refund',
+          amount: refundTotal.neg(),
+          saleId: sale.id,
+          returnId: ret.id,
+          reason: `retour ${number}`,
+          actorUserId: auth.userId,
+        },
+      });
+    }
+    await this.audit.record(tx, {
+      tenantId,
+      actorUserId: auth.userId,
+      deviceId: auth.deviceId,
+      branchId: sale.branchId,
+      action: 'sale.returned',
+      entityType: 'sale',
+      entityId: sale.id,
+      after: {
+        returnNumber: number,
+        refundTotal: money(refundTotal),
+        method: method.code,
+        reason: dto.reason.trim(),
+      },
+    });
+    return this.presentReturn(
+      {
+        ...ret,
+        lines: await tx.saleReturnLine.findMany({ where: { tenantId, returnId: ret.id } }),
+      },
+      false,
+    );
+  }
+
+  private presentReturn(
+    r: Prisma.SaleReturnGetPayload<{ include: { lines: true } }>,
+    replayed: boolean,
+  ) {
+    return {
+      id: r.id,
+      saleId: r.saleId,
+      number: r.number,
+      reason: r.reason,
+      refundTotal: money(r.refundTotal),
+      createdAt: r.createdAt,
+      lines: r.lines.map((l) => ({
+        saleLineId: l.saleLineId,
+        quantity: qtyOut(l.quantity),
+        amount: money(l.amount),
+      })),
+      replayed,
+    };
+  }
+}

@@ -15,7 +15,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PageQuery } from '../../common/pagination';
-import { IsMoney, IsQuantity } from '../../common/decimal';
+import { IsMoney, IsQuantity, IsRate } from '../../common/decimal';
 
 const SKU = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,63}$/;
 const CODE = /^[A-Za-z0-9._\-/ ]{1,64}$/;
@@ -49,6 +49,8 @@ export class CreateProductDto {
   @Matches(/^https:\/\/\S{1,480}$/, { message: 'URL https attendue' })
   imageUrl?: string;
   @IsOptional() @IsBoolean() trackStock?: boolean;
+  /** Taxe en % (prix hors taxe). */
+  @IsOptional() @IsRate() taxRate?: string;
 
   @IsArray()
   @ArrayMinSize(1)
@@ -71,6 +73,8 @@ export class UpdateProductDto {
   @Matches(/^https:\/\/\S{1,480}$/, { message: 'URL https attendue' })
   imageUrl?: string;
   @IsOptional() @IsBoolean() trackStock?: boolean;
+  /** Taxe en % (prix hors taxe). */
+  @IsOptional() @IsRate() taxRate?: string;
   @IsOptional() @IsBoolean() isActive?: boolean;
   @Type(() => Number) @IsInt() @Min(1) version!: number;
 }

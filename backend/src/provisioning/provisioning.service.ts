@@ -85,6 +85,18 @@ export class ProvisioningService {
           ],
         });
 
+        // Moyens de paiement de base (saisie manuelle : aucune confirmation automatique de prestataire).
+        await tx.paymentMethod.createMany({
+          data: [
+            { tenantId, code: 'cash', name: 'Espèces', kind: 'cash' },
+            { tenantId, code: 'card', name: 'Carte', kind: 'card' },
+            { tenantId, code: 'moncash', name: 'MonCash', kind: 'mobile' },
+            { tenantId, code: 'natcash', name: 'NatCash', kind: 'mobile' },
+            { tenantId, code: 'transfer', name: 'Virement', kind: 'transfer' },
+            { tenantId, code: 'other', name: 'Autre moyen', kind: 'other' },
+          ],
+        });
+
         const permissions = await tx.permission.findMany();
         const permissionId = new Map(permissions.map((p) => [p.code, p.id]));
         let ownerRoleId = '';

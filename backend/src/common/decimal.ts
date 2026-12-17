@@ -18,3 +18,13 @@ export const dec = (value: string | number | Prisma.Decimal): Prisma.Decimal =>
 export const moneyOut = (value: Prisma.Decimal | null): string | null =>
   value === null ? null : value.toFixed(4);
 export const qtyOut = (value: Prisma.Decimal): string => value.toFixed(3);
+
+/** Taux en pourcentage, 0 à 100, 4 décimales max (chaîne). */
+export const RATE_PATTERN = /^(100(\.0{1,4})?|\d{1,2}(\.\d{1,4})?)$/;
+export const IsRate = () =>
+  Matches(RATE_PATTERN, { message: 'Taux invalide (0 à 100, 4 décimales maximum)' });
+
+export const RoundingMode = Prisma.Decimal.ROUND_HALF_UP;
+/** Arrondi monétaire : 2 décimales, demi vers le haut (défini et testé, voir ADR-006). */
+export const roundMoney = (value: Prisma.Decimal): Prisma.Decimal =>
+  value.toDecimalPlaces(2, RoundingMode);

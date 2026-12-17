@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { PermissionsGuard } from './auth/permissions.guard';
 import { CatalogModule } from './catalog/catalog.module';
+import { SalesModule } from './sales/sales.module';
 import { StockModule } from './stock/stock.module';
 import { BranchesModule } from './branches/branches.module';
 import { BusinessModule } from './business/business.module';
@@ -36,6 +37,7 @@ export class AppModule {
         DevicesModule,
         CatalogModule,
         StockModule,
+        SalesModule,
         ProvisioningModule,
         HealthModule,
       ],

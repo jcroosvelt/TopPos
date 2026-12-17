@@ -117,6 +117,15 @@ model Tenant {
   inventories     Inventory[]
   stockMovements  StockMovement[]
   stockCounts     StockCount[]
+  paymentMethods  PaymentMethod[]
+  cashSessions    CashSession[]
+  cashMovements   CashMovement[]
+  sales           Sale[]
+  saleLines       SaleLine[]
+  salePayments    SalePayment[]
+  saleReturns     SaleReturn[]
+  saleReturnLines SaleReturnLine[]
+  docSequences    DocumentSequence[]
   stockCountItems StockCountItem[]
   roles           Role[]
   rolePermissions RolePermission[]
@@ -160,14 +169,17 @@ model Branch {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  business       Business        @relation(fields: [tenantId, businessId], references: [tenantId, id], onDelete: Restrict)
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  business       Business           @relation(fields: [tenantId, businessId], references: [tenantId, id], onDelete: Restrict)
   devices        Device[]
   memberships    Membership[]
   syncOperations SyncOperation[]
   inventories    Inventory[]
   stockMovements StockMovement[]
   stockCounts    StockCount[]
+  cashSessions   CashSession[]
+  sales          Sale[]
+  docSequences   DocumentSequence[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -572,6 +584,8 @@ model Product {
   imageUrl    String?  @map("image_url") @db.VarChar(500)
   /// Faux pour un service ou un article sans suivi de stock.
   trackStock  Boolean  @default(true) @map("track_stock")
+  /// Taux de taxe en % appliqué aux ventes (prix hors taxe).
+  taxRate     Decimal  @default(0) @map("tax_rate") @db.Decimal(7, 4)
   isActive    Boolean  @default(true) @map("is_active")
   version     Int      @default(1)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -614,6 +628,7 @@ model ProductVariant {
   inventories    Inventory[]
   stockMovements StockMovement[]
   countItems     StockCountItem[]
+  saleLines      SaleLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, sku])
@@ -743,4 +758,249 @@ model StockCountItem {
 
   @@unique([tenantId, countId, variantId])
   @@map("stock_count_items")
+}
+
+// ───────────── Phase 3 : caisse et ventes ─────────────
+
+enum PaymentKind {
+  cash
+  card
+  mobile
+  transfer
+  other
+
+  @@map("payment_kind")
+}
+
+enum CashSessionStatus {
+  open
+  closed
+
+  @@map("cash_session_status")
+}
+
+enum CashMovementType {
+  sale
+  refund
+  deposit
+  withdrawal
+  expense
+
+  @@map("cash_movement_type")
+}
+
+enum SaleStatus {
+  completed
+  voided
+
+  @@map("sale_status")
+}
+
+model PaymentMethod {
+  id        String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  code      String      @db.VarChar(32)
+  name      String      @db.VarChar(80)
+  kind      PaymentKind
+  isActive  Boolean     @default(true) @map("is_active")
+  version   Int         @default(1)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  payments SalePayment[]
+  returns  SaleReturn[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("payment_methods")
+}
+
+model CashSession {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String            @map("tenant_id") @db.Uuid
+  branchId      String            @map("branch_id") @db.Uuid
+  cashierUserId String            @map("cashier_user_id") @db.Uuid
+  openingFloat  Decimal           @map("opening_float") @db.Decimal(18, 4)
+  status        CashSessionStatus @default(open)
+  openedAt      DateTime          @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt      DateTime?         @map("closed_at") @db.Timestamptz(6)
+  closedBy      String?           @map("closed_by") @db.Uuid
+  countedCash   Decimal?          @map("counted_cash") @db.Decimal(18, 4)
+  expectedCash  Decimal?          @map("expected_cash") @db.Decimal(18, 4)
+  difference    Decimal?          @db.Decimal(18, 4)
+  note          String?           @db.VarChar(300)
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch    Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  movements CashMovement[]
+  sales     Sale[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, branchId, status])
+  @@map("cash_sessions")
+}
+
+/// Journal de caisse en ajout seul. `amount` est signé : + entrée d'espèces, − sortie.
+model CashMovement {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  sessionId   String           @map("session_id") @db.Uuid
+  type        CashMovementType
+  amount      Decimal          @db.Decimal(18, 4)
+  saleId      String?          @map("sale_id") @db.Uuid
+  returnId    String?          @map("return_id") @db.Uuid
+  reason      String?          @db.VarChar(300)
+  actorUserId String?          @map("actor_user_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  session CashSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, sessionId])
+  @@map("cash_movements")
+}
+
+model Sale {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String     @map("tenant_id") @db.Uuid
+  branchId       String     @map("branch_id") @db.Uuid
+  sessionId      String     @map("session_id") @db.Uuid
+  cashierUserId  String     @map("cashier_user_id") @db.Uuid
+  number         String     @db.VarChar(40)
+  status         SaleStatus @default(completed)
+  currency       String     @db.Char(3)
+  exchangeRate   Decimal    @default(1) @map("exchange_rate") @db.Decimal(18, 8)
+  subtotal       Decimal    @db.Decimal(18, 4)
+  discountTotal  Decimal    @map("discount_total") @db.Decimal(18, 4)
+  taxTotal       Decimal    @map("tax_total") @db.Decimal(18, 4)
+  total          Decimal    @db.Decimal(18, 4)
+  tendered       Decimal    @db.Decimal(18, 4)
+  changeGiven    Decimal    @map("change_given") @db.Decimal(18, 4)
+  note           String?    @db.VarChar(300)
+  idempotencyKey String     @map("idempotency_key") @db.VarChar(128)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidedAt       DateTime?  @map("voided_at") @db.Timestamptz(6)
+  voidedBy       String?    @map("voided_by") @db.Uuid
+  voidReason     String?    @map("void_reason") @db.VarChar(300)
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch   Branch        @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  session  CashSession   @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict)
+  lines    SaleLine[]
+  payments SalePayment[]
+  returns  SaleReturn[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, branchId, createdAt(sort: Desc)])
+  @@index([tenantId, sessionId])
+  @@map("sales")
+}
+
+model SaleLine {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String  @map("tenant_id") @db.Uuid
+  saleId         String  @map("sale_id") @db.Uuid
+  position       Int     @default(0)
+  variantId      String  @map("variant_id") @db.Uuid
+  productName    String  @map("product_name") @db.VarChar(200)
+  variantName    String  @map("variant_name") @db.VarChar(200)
+  sku            String  @db.VarChar(64)
+  trackStock     Boolean @map("track_stock")
+  quantity       Decimal @db.Decimal(18, 3)
+  unitPrice      Decimal @map("unit_price") @db.Decimal(18, 4)
+  costPrice      Decimal @map("cost_price") @db.Decimal(18, 4)
+  discountAmount Decimal @map("discount_amount") @db.Decimal(18, 4)
+  taxRate        Decimal @map("tax_rate") @db.Decimal(7, 4)
+  netAmount      Decimal @map("net_amount") @db.Decimal(18, 4)
+  taxAmount      Decimal @map("tax_amount") @db.Decimal(18, 4)
+  lineTotal      Decimal @map("line_total") @db.Decimal(18, 4)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale        Sale             @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict)
+  variant     ProductVariant   @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict)
+  returnLines SaleReturnLine[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, saleId])
+  @@map("sale_lines")
+}
+
+model SalePayment {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  saleId     String      @map("sale_id") @db.Uuid
+  methodId   String      @map("method_id") @db.Uuid
+  methodCode String      @map("method_code") @db.VarChar(32)
+  methodKind PaymentKind @map("method_kind")
+  /// Montant remis par le client (la monnaie rendue est portée par la vente).
+  amount     Decimal     @db.Decimal(18, 4)
+  /// `manual` : saisi par le caissier, non confirmé par un prestataire.
+  entry      String      @default("manual") @db.VarChar(16)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale   Sale          @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict)
+  method PaymentMethod @relation(fields: [tenantId, methodId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, saleId])
+  @@map("sale_payments")
+}
+
+model SaleReturn {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  saleId         String   @map("sale_id") @db.Uuid
+  number         String   @db.VarChar(40)
+  reason         String   @db.VarChar(300)
+  refundTotal    Decimal  @map("refund_total") @db.Decimal(18, 4)
+  refundMethodId String   @map("refund_method_id") @db.Uuid
+  sessionId      String?  @map("session_id") @db.Uuid
+  createdBy      String   @map("created_by") @db.Uuid
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(128)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sale   Sale             @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict)
+  method PaymentMethod    @relation(fields: [tenantId, refundMethodId], references: [tenantId, id], onDelete: Restrict)
+  lines  SaleReturnLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, saleId])
+  @@map("sale_returns")
+}
+
+model SaleReturnLine {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  returnId   String  @map("return_id") @db.Uuid
+  saleLineId String  @map("sale_line_id") @db.Uuid
+  quantity   Decimal @db.Decimal(18, 3)
+  amount     Decimal @db.Decimal(18, 4)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ret      SaleReturn @relation(fields: [tenantId, returnId], references: [tenantId, id], onDelete: Restrict)
+  saleLine SaleLine   @relation(fields: [tenantId, saleLineId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, returnId])
+  @@index([tenantId, saleLineId])
+  @@map("sale_return_lines")
+}
+
+/// Compteurs de numérotation (reçus, retours) par succursale, incrémentés atomiquement.
+model DocumentSequence {
+  tenantId  String @map("tenant_id") @db.Uuid
+  branchId  String @map("branch_id") @db.Uuid
+  kind      String @db.VarChar(16)
+  lastValue Int    @default(0) @map("last_value")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, branchId, kind])
+  @@map("document_sequences")
 }
