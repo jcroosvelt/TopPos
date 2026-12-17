@@ -3,7 +3,7 @@
 Application de point de vente (POS) et de gestion commerciale — **Web et Android**, hors connexion
 d'abord. Installation privée réalisée exclusivement par l'éditeur.
 
-![Logo TopPos](docs/brand/logo-source.png)
+![Logo TopPos](docs/brand/logo.svg)
 
 | Dossier | Contenu |
 | --- | --- |

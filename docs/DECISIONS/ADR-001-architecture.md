@@ -37,7 +37,7 @@ précise que le backend doit être validé par un prototype avant d'être retenu
 | 4 | §17 cite `MASTERPROMPT.md`, le fichier s'appelle `MASTERPROMPT_TOPPOS.md` | Le nom réel fait foi ; `CLAUDE.md` le référence |
 | 5 | §12 impose des JWT et un rate limiting « sur les endpoints exposés » ; en serverless les compteurs mémoire sont par instance | Rate limiting indicatif en Phase 0 + WAF Vercel ; compteur partagé à étudier en Phase 1 |
 | 6 | Identifiant d'application Android non précisé | `app.toppos.pos` **provisoire**, à valider avant publication |
-| 7 | Identité visuelle : « ne pas inventer de logo » ; le logo fourni est un rendu avec fond et halo, pas un actif vectoriel | Couleurs de marque extraites ; logo conservé comme référence dans `docs/brand/` ; **icône d'application non générée** en attendant un fichier source propre (SVG/PNG transparent) |
+| 7 | Identité visuelle : « ne pas inventer de logo » ; le logo fourni est un rendu avec fond et halo, pas un actif vectoriel | **Résolu (2026-12-17)** : le propriétaire impose ce logo ; il a été vectorisé en SVG (`docs/brand/`) et les icônes d'application en sont dérivées |
 
 ## Conséquences
 Voir ADR-002 (base de données) et ADR-003 (synchronisation).
