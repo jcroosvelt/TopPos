@@ -45,6 +45,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Erreur interne du serveur';
     let details: unknown;
+    let customCode: string | undefined;
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
@@ -53,6 +54,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = payload;
       } else if (typeof payload === 'object' && payload !== null) {
         const record = payload as Record<string, unknown>;
+        if (typeof record.code === 'string') customCode = record.code;
         if (typeof record.message === 'string') {
           message = record.message;
         } else if (Array.isArray(record.message)) {
@@ -69,7 +71,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const body: ErrorBody = {
       error: {
-        code: STATUS_CODES[statusCode] ?? (statusCode >= 500 ? 'internal_error' : 'error'),
+        code:
+          customCode ??
+          STATUS_CODES[statusCode] ??
+          (statusCode >= 500 ? 'internal_error' : 'error'),
         message,
         statusCode,
         requestId: request.requestId,

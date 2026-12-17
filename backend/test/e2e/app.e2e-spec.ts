@@ -2,10 +2,12 @@ import { Controller, Get, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
+import { Public } from '../../src/auth/decorators';
 import { configureApp } from '../../src/bootstrap';
 import { AppEnv, parseEnv } from '../../src/config/env';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
+@Public()
 @Controller('probe')
 class ProbeController {
   @Get()

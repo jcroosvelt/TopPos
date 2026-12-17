@@ -2,6 +2,16 @@ import { DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_ENV, AppEnv, parseEnv } from './config/env';
+import { AuditModule } from './audit/audit.module';
+import { AuthModule } from './auth/auth.module';
+import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { PermissionsGuard } from './auth/permissions.guard';
+import { BranchesModule } from './branches/branches.module';
+import { BusinessModule } from './business/business.module';
+import { DevicesModule } from './devices/devices.module';
+import { ProvisioningModule } from './provisioning/provisioning.module';
+import { RolesModule } from './roles/roles.module';
+import { UsersModule } from './users/users.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 
@@ -15,11 +25,21 @@ export class AppModule {
           { ttl: env.THROTTLE_TTL_SECONDS * 1000, limit: env.THROTTLE_LIMIT },
         ]),
         PrismaModule,
+        AuthModule,
+        AuditModule,
+        UsersModule,
+        RolesModule,
+        BranchesModule,
+        BusinessModule,
+        DevicesModule,
+        ProvisioningModule,
         HealthModule,
       ],
       providers: [
         { provide: APP_ENV, useValue: env },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: PermissionsGuard },
       ],
       exports: [APP_ENV],
       global: true,

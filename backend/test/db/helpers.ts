@@ -18,7 +18,11 @@ export function dbState(): DbState {
 /** Service Prisma connecté avec le rôle applicatif (soumis à RLS), pool limité à 1 connexion. */
 export function appPrisma(poolMax = 1): PrismaService {
   return new PrismaService(
-    parseEnv({ DATABASE_URL: dbState().appUrl, DB_POOL_MAX: String(poolMax) }),
+    parseEnv({
+      DATABASE_URL: dbState().appUrl,
+      DB_POOL_MAX: String(poolMax),
+      JWT_SECRET: 'x'.repeat(32),
+    }),
   );
 }
 

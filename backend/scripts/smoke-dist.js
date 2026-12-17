@@ -4,6 +4,7 @@ const http = require('node:http');
 
 process.env.DATABASE_URL ||= 'postgresql://smoke:smoke@localhost:5432/smoke';
 process.env.LOG_LEVEL ||= 'error';
+process.env.JWT_SECRET ||= 'smoke-test-only-secret-not-used-in-production-0000';
 
 const handler = require('../api/index.js');
 const server = http.createServer((req, res) => void handler(req, res));

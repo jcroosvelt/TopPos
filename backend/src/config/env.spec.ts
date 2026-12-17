@@ -1,6 +1,9 @@
 import { parseEnv } from './env';
 
-const valid = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+const valid = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  JWT_SECRET: 'x'.repeat(32),
+};
 
 describe('parseEnv', () => {
   it('applique les valeurs par défaut sûres', () => {

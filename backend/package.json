@@ -22,7 +22,8 @@
     "prisma:validate": "prisma validate",
     "migrate:deploy": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
-    "smoke:dist": "node scripts/smoke-dist.js"
+    "smoke:dist": "node scripts/smoke-dist.js",
+    "provision:tenant": "tsx scripts/provision-tenant.ts"
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",
@@ -36,6 +37,7 @@
     "class-validator": "0.15.1",
     "express": "5.3.0",
     "helmet": "8.3.1",
+    "jsonwebtoken": "9.0.3",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
@@ -46,6 +48,7 @@
     "@nestjs/testing": "11.2.14",
     "@types/express": "5.0.6",
     "@types/jest": "29.5.14",
+    "@types/jsonwebtoken": "9.0.10",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",

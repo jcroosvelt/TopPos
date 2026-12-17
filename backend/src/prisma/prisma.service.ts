@@ -40,6 +40,20 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Résout le code entreprise saisi à la connexion en identifiant de tenant (avant authentification).
+   * Repose sur la politique RLS `tenant_slug_lookup` : seule la ligne du tenant ACTIF portant
+   * exactement ce slug est visible, en lecture seule.
+   */
+  async resolveTenantId(slug: string): Promise<string | null> {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 63) return null;
+    return this.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.tenant_slug', ${slug}, true)`;
+      const tenant = await tx.tenant.findFirst({ where: { slug }, select: { id: true } });
+      return tenant?.id ?? null;
+    });
+  }
+
   /** Vérifie la connectivité de la base (utilisé par la sonde de disponibilité). */
   async ping(): Promise<void> {
     await this.$queryRaw`SELECT 1`;
