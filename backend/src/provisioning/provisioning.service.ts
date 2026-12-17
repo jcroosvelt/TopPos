@@ -75,6 +75,16 @@ export class ProvisioningService {
           },
         });
 
+        // Unités de base ; l'entreprise peut en ajouter ou les désactiver.
+        await tx.unit.createMany({
+          data: [
+            { tenantId, code: 'pce', name: 'Pièce', allowDecimal: false },
+            { tenantId, code: 'kg', name: 'Kilogramme', allowDecimal: true },
+            { tenantId, code: 'l', name: 'Litre', allowDecimal: true },
+            { tenantId, code: 'm', name: 'Mètre', allowDecimal: true },
+          ],
+        });
+
         const permissions = await tx.permission.findMany();
         const permissionId = new Map(permissions.map((p) => [p.code, p.id]));
         let ownerRoleId = '';

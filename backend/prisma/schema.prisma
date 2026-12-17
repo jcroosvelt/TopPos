@@ -107,6 +107,17 @@ model Tenant {
   devices         Device[]
   memberships     Membership[]
   users           User[]
+  units           Unit[]
+  categories      Category[]
+  brands          Brand[]
+  suppliers       Supplier[]
+  products        Product[]
+  variants        ProductVariant[]
+  barcodes        Barcode[]
+  inventories     Inventory[]
+  stockMovements  StockMovement[]
+  stockCounts     StockCount[]
+  stockCountItems StockCountItem[]
   roles           Role[]
   rolePermissions RolePermission[]
   userPermissions UserPermission[]
@@ -154,6 +165,9 @@ model Branch {
   devices        Device[]
   memberships    Membership[]
   syncOperations SyncOperation[]
+  inventories    Inventory[]
+  stockMovements StockMovement[]
+  stockCounts    StockCount[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -214,7 +228,6 @@ model User {
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
-
   @@map("users")
 }
 
@@ -461,4 +474,273 @@ model InstallationModule {
 
   @@id([installationId, moduleCode])
   @@map("installation_modules")
+}
+
+// ───────────────────────────── Catalogue (Phase 2) ─────────────────────────────
+// Montants : numeric(18,4) dans la devise de base du commerce (businesses.base_currency).
+// Quantités : numeric(18,3). Jamais de flottants.
+
+model Unit {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  code         String   @db.VarChar(16)
+  name         String   @db.VarChar(80)
+  /// Faux : les quantités doivent être entières (ex. pièce) ; vrai : décimales permises (kg, m, L).
+  allowDecimal Boolean  @default(false) @map("allow_decimal")
+  isActive     Boolean  @default(true) @map("is_active")
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("units")
+}
+
+model Category {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true) @map("is_active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  parent   Category?  @relation("CategoryTree", fields: [tenantId, parentId], references: [tenantId, id], onDelete: Restrict)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("categories")
+}
+
+model Brand {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true) @map("is_active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("brands")
+}
+
+/// Fournisseur de base (les achats et dettes arrivent en Phase 5).
+model Supplier {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String   @db.VarChar(200)
+  phone     String?  @db.VarChar(40)
+  email     String?  @db.VarChar(254)
+  address   String?  @db.VarChar(300)
+  notes     String?  @db.VarChar(1000)
+  isActive  Boolean  @default(true) @map("is_active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("suppliers")
+}
+
+model Product {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  name        String   @db.VarChar(200)
+  description String?  @db.VarChar(2000)
+  categoryId  String?  @map("category_id") @db.Uuid
+  brandId     String?  @map("brand_id") @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  supplierId  String?  @map("supplier_id") @db.Uuid
+  /// URL de l'image (stockage fichier prévu plus tard) ; jamais de binaire en base.
+  imageUrl    String?  @map("image_url") @db.VarChar(500)
+  /// Faux pour un service ou un article sans suivi de stock.
+  trackStock  Boolean  @default(true) @map("track_stock")
+  isActive    Boolean  @default(true) @map("is_active")
+  version     Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  category Category?        @relation(fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict)
+  brand    Brand?           @relation(fields: [tenantId, brandId], references: [tenantId, id], onDelete: Restrict)
+  unit     Unit             @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: Restrict)
+  supplier Supplier?        @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict)
+  variants ProductVariant[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, categoryId])
+  @@index([tenantId, name])
+  @@map("products")
+}
+
+/// Toute fiche produit possède au moins une variante (la variante par défaut pour un produit simple).
+model ProductVariant {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  productId      String   @map("product_id") @db.Uuid
+  /// Libellé de la variante (ex. « Rouge / M ») ; vide pour la variante par défaut.
+  name           String   @default("") @db.VarChar(200)
+  sku            String   @db.VarChar(64)
+  costPrice      Decimal  @default(0) @map("cost_price") @db.Decimal(18, 4)
+  salePrice      Decimal  @map("sale_price") @db.Decimal(18, 4)
+  wholesalePrice Decimal? @map("wholesale_price") @db.Decimal(18, 4)
+  promoPrice     Decimal? @map("promo_price") @db.Decimal(18, 4)
+  minStock       Decimal  @default(0) @map("min_stock") @db.Decimal(18, 3)
+  isActive       Boolean  @default(true) @map("is_active")
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  product        Product          @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  barcodes       Barcode[]
+  inventories    Inventory[]
+  stockMovements StockMovement[]
+  countItems     StockCountItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, sku])
+  @@index([tenantId, productId])
+  @@map("product_variants")
+}
+
+model Barcode {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  variantId String   @map("variant_id") @db.Uuid
+  code      String   @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, variantId])
+  @@map("barcodes")
+}
+
+// ───────────────────────────── Stocks (Phase 2) ─────────────────────────────
+
+enum StockMovementType {
+  initial
+  receipt
+  issue
+  adjustment
+  loss
+  damage
+  count_correction
+}
+
+enum StockCountStatus {
+  open
+  closed
+  cancelled
+}
+
+/// Solde matérialisé par succursale et variante. La SOURCE DE VÉRITÉ est `stock_movements` :
+/// le solde doit toujours égaler la somme des mouvements (vérifié par test et rapprochable).
+model Inventory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  variantId String   @map("variant_id") @db.Uuid
+  quantity  Decimal  @default(0) @db.Decimal(18, 3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch  Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, branchId, variantId])
+  @@index([tenantId, variantId])
+  @@map("inventories")
+}
+
+/// Journal des mouvements de stock : ajout seul (triggers + privilèges).
+model StockMovement {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  branchId       String            @map("branch_id") @db.Uuid
+  variantId      String            @map("variant_id") @db.Uuid
+  type           StockMovementType
+  /// Variation signée, jamais nulle (+ entrée, − sortie).
+  quantityDelta  Decimal           @map("quantity_delta") @db.Decimal(18, 3)
+  balanceAfter   Decimal           @map("balance_after") @db.Decimal(18, 3)
+  unitCost       Decimal?          @map("unit_cost") @db.Decimal(18, 4)
+  reason         String?           @db.VarChar(300)
+  reference      String?           @db.VarChar(100)
+  actorUserId    String?           @map("actor_user_id") @db.Uuid
+  deviceId       String?           @map("device_id") @db.Uuid
+  stockCountId   String?           @map("stock_count_id") @db.Uuid
+  /// Clé d'idempotence fournie par le client : une répétition ne crée jamais un second mouvement.
+  idempotencyKey String?           @map("idempotency_key") @db.VarChar(128)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch  Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict)
+  count   StockCount?    @relation(fields: [tenantId, stockCountId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, branchId, variantId, createdAt(sort: Desc)])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("stock_movements")
+}
+
+/// Inventaire physique d'une succursale.
+model StockCount {
+  id       String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String           @map("tenant_id") @db.Uuid
+  branchId String           @map("branch_id") @db.Uuid
+  status   StockCountStatus @default(open)
+  note     String?          @db.VarChar(300)
+  openedBy String?          @map("opened_by") @db.Uuid
+  closedBy String?          @map("closed_by") @db.Uuid
+  openedAt DateTime         @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt DateTime?        @map("closed_at") @db.Timestamptz(6)
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch    Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  items     StockCountItem[]
+  movements StockMovement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, branchId, status])
+  @@map("stock_counts")
+}
+
+model StockCountItem {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  countId     String   @map("count_id") @db.Uuid
+  variantId   String   @map("variant_id") @db.Uuid
+  countedQty  Decimal  @map("counted_qty") @db.Decimal(18, 3)
+  /// Renseignés à la clôture : stock théorique au moment de la clôture et écart appliqué.
+  expectedQty Decimal? @map("expected_qty") @db.Decimal(18, 3)
+  difference  Decimal? @db.Decimal(18, 3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  count   StockCount     @relation(fields: [tenantId, countId], references: [tenantId, id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, countId, variantId])
+  @@map("stock_count_items")
 }
