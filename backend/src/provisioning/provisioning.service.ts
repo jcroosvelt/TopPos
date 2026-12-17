@@ -66,7 +66,7 @@ export class ProvisioningService {
             locale: input.locale ?? 'fr',
           },
         });
-        const branch = await tx.branch.create({
+        await tx.branch.create({
           data: {
             tenantId,
             businessId: business.id,
