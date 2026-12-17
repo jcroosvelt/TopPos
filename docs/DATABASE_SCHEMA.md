@@ -44,8 +44,8 @@ erDiagram
 `devices` (plateforme `android|web`, statut `pending|active|revoked`, révocation cohérente par CHECK).
 
 ### Identité et sécurité
-`users` (identité globale, e-mail unique en minuscules, **aucune donnée commerciale** ; compteur d'échecs, verrouillage, `must_change_password`),
-`memberships` (**un compte = une entreprise**, index unique sur `user_id` ; rôle + succursale optionnelle ; statut `invited|active|suspended`), `roles`, `permissions`
+`users` (**par entreprise** : `tenant_id`, RLS forcée, e-mail en minuscules unique par entreprise ; compteur d'échecs, verrouillage, `must_change_password`),
+`memberships` (un par compte, FK composite `(tenant_id, user_id)` ; rôle + succursale optionnelle ; statut `invited|active|suspended`), `roles`, `permissions`
 (catalogue global), `role_permissions`, `user_permissions` (exceptions individuelles),
 `refresh_sessions` (hash du jeton uniquement), `audit_logs` (**append-only**).
 
@@ -81,8 +81,8 @@ Limites à connaître :
 - **Connexion (Phase 1, ADR-004) :** le code entreprise est résolu par la politique de **lecture
   seule** `tenant_slug_lookup` sur `tenants` (tenant actif dont le slug égale `app.tenant_slug`).
   Aucune fonction `SECURITY DEFINER` : la RLS forcée s'applique aussi au propriétaire. La table
-  `users` n'est pas soumise à la RLS (identité sans donnée commerciale) ; l'API n'y accède que par
-  e-mail exact. Le catalogue `permissions` est en lecture seule pour `toppos_app`.
+  `users` est soumise à la RLS comme les autres tables : l'API la lit dans le contexte du tenant
+  résolu par le slug. Le catalogue `permissions` est en lecture seule pour `toppos_app`.
 
 ## 4. Journaux immuables
 

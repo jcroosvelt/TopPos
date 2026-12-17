@@ -16,10 +16,15 @@ et en permettant une révocation immédiate (utilisateur suspendu, appareil vol�
    `slug = current_setting('app.tenant_slug')`). Une fonction `SECURITY DEFINER` a été écartée :
    `FORCE ROW LEVEL SECURITY` s'applique aussi au propriétaire de la fonction, et un accès élargi
    serait plus dangereux qu'une politique étroite et testée.
-2. **Un compte = une entreprise** (index unique `memberships_user_id_key`). Le mot de passe est
-   global à la table `users` : si un compte pouvait appartenir à deux entreprises, l'administrateur
-   de l'une pourrait réinitialiser le mot de passe de l'autre. Un utilisateur travaillant pour deux
-   entreprises a deux comptes (deux e-mails). Réexamen possible avec un modèle d'identité par tenant.
+2. **Identifiants propres à chaque entreprise.** `users` porte un `tenant_id` (RLS forcée, e-mail
+   unique **par entreprise**, clés composites `(tenant_id, id)` vers memberships, permissions
+   individuelles et sessions). Une même personne travaillant pour deux entreprises a deux comptes
+   indépendants (mots de passe, verrouillage, sessions distincts) avec le même e-mail. Le risque
+   initialement identifié — un administrateur agissant sur un mot de passe partagé avec une autre
+   entreprise — est supprimé **structurellement** : le compte d'une autre entreprise est invisible
+   (RLS) et non référençable (clé composite). Une première version (un compte = une entreprise,
+   index unique sur `memberships.user_id`) a été remplacée avant tout déploiement par la migration
+   `20261219000000_tenant_scoped_users`.
 3. **Mots de passe : scrypt** (module `node:crypto`, aucune dépendance native), format
    `scrypt$N$r$p$sel$hash`, N = 2^17 par défaut (`PASSWORD_SCRYPT_LOG_N`), re-hachage automatique si
    le coût configuré augmente. **Argon2id** est préférable en principe mais exige un module natif,

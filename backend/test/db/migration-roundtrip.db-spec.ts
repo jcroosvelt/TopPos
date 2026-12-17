@@ -35,11 +35,15 @@ describe('Migrations versionnées', () => {
       const tablesAfterUp = await count();
       expect(tablesAfterUp).toBeGreaterThanOrEqual(19);
 
-      const down = readFileSync(
-        join(root, 'prisma/rollbacks/20261217000000_init_multi_tenant.down.sql'),
-        'utf8',
-      );
-      await withAdminClient(url, (c) => c.query(down));
+      // Retours arrière dans l'ordre inverse des migrations.
+      for (const name of [
+        '20261219000000_tenant_scoped_users',
+        '20261218000000_auth_foundations',
+        '20261217000000_init_multi_tenant',
+      ]) {
+        const down = readFileSync(join(root, `prisma/rollbacks/${name}.down.sql`), 'utf8');
+        await withAdminClient(url, (c) => c.query(down));
+      }
       expect(await count()).toBe(0);
 
       deploy(url);

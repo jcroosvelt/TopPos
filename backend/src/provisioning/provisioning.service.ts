@@ -94,6 +94,7 @@ export class ProvisioningService {
 
         const user = await tx.user.create({
           data: {
+            tenantId,
             email,
             passwordHash,
             fullName: input.ownerFullName.trim(),

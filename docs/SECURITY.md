@@ -17,6 +17,7 @@
   login/refresh/change-password.
 - **Autorisation** : gardes globales fermées par défaut, permissions relues en base à chaque requête
   (suspension et révocation d'appareil immédiates), anti-escalade, dernier propriétaire protégé.
+- **Identifiants par entreprise** : un même e-mail peut exister dans plusieurs entreprises, avec des mots de passe, verrouillages et sessions indépendants ; aucun administrateur ne peut voir ni agir sur le compte d'une autre entreprise (RLS + clé composite).
 - **Isolation** : `tenantId` issu du jeton uniquement ; identifiants d'un autre tenant → 404 ;
   tests d'intégration sur PostgreSQL réel (`test/db/api-phase1.db-spec.ts`).
 - **Audit** : connexions, échecs, créations/modifications sensibles, écrits dans la même transaction,

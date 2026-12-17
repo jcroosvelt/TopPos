@@ -144,18 +144,18 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
       expect(audit.body.total).toBe(1);
     });
 
-    it("refuse un e-mail propriétaire déjà utilisé et n'enregistre rien", async () => {
-      const slug = `dup-${uniq()}`;
+    it("refuse un code entreprise déjà utilisé et n'enregistre aucun compte", async () => {
+      const email = `dup-${uniq()}@x.test`;
       await expect(
         provisioning.provisionTenant({
-          slug,
+          slug: acme.slug,
           legalName: 'Doublon',
           baseCurrency: 'HTG',
-          ownerEmail: acme.email,
+          ownerEmail: email,
           ownerFullName: 'X',
         }),
       ).rejects.toThrow();
-      expect(await sql('SELECT 1 FROM tenants WHERE slug = $1', [slug])).toHaveLength(0);
+      expect(await sql('SELECT 1 FROM users WHERE email = $1', [email])).toHaveLength(0);
     });
 
     it('le catalogue de permissions en base est identique à PERMISSIONS', async () => {
@@ -189,7 +189,7 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
       expect(strip(c.body.error)).toEqual(strip(a.body.error));
     });
 
-    it("refuse un compte d'une autre entreprise (même mot de passe correct)", async () => {
+    it("un e-mail inconnu dans l'entreprise visée est refusé, même avec un mot de passe valide ailleurs", async () => {
       const res = await login({ slug: globex.slug, email: acme.email }, NEW_PASSWORD).expect(401);
       expect(res.body.error.code).toBe('invalid_credentials');
     });
@@ -433,12 +433,12 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
       expect(l.body.profile.mustChangePassword).toBe(true);
     });
 
-    it('e-mail déjà pris : 409 sans fuite entre entreprises', async () => {
-      const roles = await request(http).get('/api/v1/roles').set(bearer(globexOwner)).expect(200);
+    it('e-mail déjà pris dans la MÊME entreprise : 409', async () => {
+      const roles = await request(http).get('/api/v1/roles').set(bearer(acmeOwner)).expect(200);
       const role = roles.body.find((r: { code: string }) => r.code === 'cashier');
       const res = await request(http)
         .post('/api/v1/users')
-        .set(bearer(globexOwner))
+        .set(bearer(acmeOwner))
         .send({ email: acme.email, fullName: 'Doublon', roleId: role.id })
         .expect(409);
       expect(res.body.error.code).toBe('email_taken');
@@ -519,6 +519,82 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
         .post(`/api/v1/devices/${l.body.deviceId}/revoke`)
         .set(bearer(acmeOwner))
         .expect(404);
+    });
+  });
+
+  describe('même e-mail dans plusieurs entreprises (identifiants par entreprise)', () => {
+    it('comptes, mots de passe, verrouillage et réinitialisation sont indépendants', async () => {
+      const email = `partage-${uniq()}@exemple.test`;
+      const mk = async (label: string) => {
+        const slug = `${label}-${uniq()}`;
+        const r = await provisioning.provisionTenant({
+          slug,
+          legalName: label,
+          baseCurrency: 'HTG',
+          ownerEmail: email,
+          ownerFullName: 'Même personne',
+        });
+        return { tenantId: r.tenantId, slug, email, tempPassword: r.temporaryPassword };
+      };
+      const x = await mk('xray');
+      const y = await mk('yankee');
+      expect(x.tempPassword).not.toBe(y.tempPassword);
+
+      // Chaque mot de passe ne fonctionne que dans SON entreprise.
+      await login(x, x.tempPassword).expect(200);
+      await login(y, y.tempPassword).expect(200);
+      await login(x, y.tempPassword).expect(401);
+      await login(y, x.tempPassword).expect(401);
+
+      // Le verrouillage d'un compte n'affecte pas l'autre.
+      // 1 échec déjà enregistré ci-dessus + 2 = seuil (3) atteint.
+      for (let i = 0; i < 2; i++) await login(x, 'faux-mot-de-passe').expect(401);
+      expect((await login(x, x.tempPassword)).status).toBe(429);
+      await login(y, y.tempPassword).expect(200);
+
+      // Changer le mot de passe chez Y ne touche pas X.
+      const ly = await login(y, y.tempPassword).expect(200);
+      await request(http)
+        .post('/api/v1/auth/change-password')
+        .set(bearer(ly.body.accessToken))
+        .send({ currentPassword: y.tempPassword, newPassword: NEW_PASSWORD })
+        .expect(204);
+      await login(y, NEW_PASSWORD).expect(200);
+      await sql('UPDATE users SET locked_until = NULL WHERE email = $1', [email]);
+      await login(x, x.tempPassword).expect(200);
+      await login(x, NEW_PASSWORD).expect(401);
+    });
+
+    it("un administrateur ne peut pas réinitialiser le compte homonyme d'une autre entreprise", async () => {
+      const shared = `homonyme-${uniq()}@exemple.test`;
+      const roles = await request(http).get('/api/v1/roles').set(bearer(acmeOwner)).expect(200);
+      const role = roles.body.find((r: { code: string }) => r.code === 'cashier');
+      const groles = await request(http).get('/api/v1/roles').set(bearer(globexOwner)).expect(200);
+      const grole = groles.body.find((r: { code: string }) => r.code === 'cashier');
+      const a = await request(http)
+        .post('/api/v1/users')
+        .set(bearer(acmeOwner))
+        .send({ email: shared, fullName: 'A', roleId: role.id })
+        .expect(201);
+      const g = await request(http)
+        .post('/api/v1/users')
+        .set(bearer(globexOwner))
+        .send({ email: shared, fullName: 'G', roleId: grole.id })
+        .expect(201);
+      expect(g.body.user.id).not.toBe(a.body.user.id);
+
+      // Acme tente d'agir sur l'identifiant du compte Globex : introuvable.
+      await request(http)
+        .post(`/api/v1/users/${g.body.user.id}/reset-password`)
+        .set(bearer(acmeOwner))
+        .expect(404);
+
+      // Réinitialiser le compte Acme laisse intact le mot de passe temporaire de Globex.
+      await request(http)
+        .post(`/api/v1/users/${a.body.user.id}/reset-password`)
+        .set(bearer(acmeOwner))
+        .expect(200);
+      await login({ slug: globex.slug, email: shared }, g.body.temporaryPassword).expect(200);
     });
   });
 
@@ -656,9 +732,9 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
   });
 
   describe('base de données', () => {
-    it('un compte ne peut appartenir qu’à une seule entreprise (index unique)', async () => {
-      const [m] = await sql<{ user_id: string; role_id: string }>(
-        'SELECT user_id, role_id FROM memberships WHERE tenant_id = $1 LIMIT 1',
+    it("une appartenance ne peut référencer qu'un compte de SON entreprise (clé composite)", async () => {
+      const [m] = await sql<{ user_id: string }>(
+        'SELECT user_id FROM memberships WHERE tenant_id = $1 LIMIT 1',
         [acme.tenantId],
       );
       const [gRole] = await sql<{ id: string }>(
@@ -672,7 +748,21 @@ describe('API Phase 1 (PostgreSQL réel, RLS active)', () => {
           gRole.id,
           'active',
         ]),
-      ).rejects.toThrow(/memberships_user_id_key/);
+      ).rejects.toThrow(/memberships_tenant_id_user_id_fkey/);
+    });
+
+    it('la table users est sous RLS : sans contexte tenant, aucun compte visible', async () => {
+      const client = new Client({ connectionString: dbState().appUrl });
+      await client.connect();
+      try {
+        expect((await client.query('SELECT id FROM users')).rows).toHaveLength(0);
+        await client.query("SELECT set_config('app.tenant_id', $1, false)", [acme.tenantId]);
+        const rows = (await client.query('SELECT tenant_id FROM users')).rows;
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every((r) => r.tenant_id === acme.tenantId)).toBe(true);
+      } finally {
+        await client.end();
+      }
     });
 
     it('le rôle applicatif ne peut pas modifier le catalogue de permissions', async () => {

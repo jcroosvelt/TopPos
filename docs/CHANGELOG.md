@@ -14,7 +14,7 @@
 - **Marque** : logo vectorisé (`docs/brand/*.svg`), icônes Android/Web, identifiant d'application `app.toppos.pos`.
 
 ### Écarts et décisions
-Un compte appartient à une seule entreprise ; pas de fonction `SECURITY DEFINER` (politique de
+Identifiants propres à chaque entreprise (`users.tenant_id`, RLS, e-mail unique par entreprise — migration `20261219000000_tenant_scoped_users`) ; pas de fonction `SECURITY DEFINER` (politique de
 lecture `tenant_slug_lookup`) ; scrypt plutôt qu'argon2id (module natif risqué en serverless) ; pas de
 « mot de passe oublié » par e-mail (aucun service d'envoi configuré).
 

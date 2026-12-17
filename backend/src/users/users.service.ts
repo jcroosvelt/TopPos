@@ -77,6 +77,7 @@ export class UsersService {
 
         const user = await tx.user.create({
           data: {
+            tenantId: auth.tenantId,
             email: dto.email,
             fullName: dto.fullName.trim(),
             passwordHash,

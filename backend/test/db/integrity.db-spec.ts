@@ -147,9 +147,16 @@ describe('Intégrité des données et immuabilité (PostgreSQL réelle)', () => 
 
     it('refuse un email non normalisé en minuscules', async () => {
       await expect(
-        prisma.user.create({
-          data: { email: 'Owner@Example.com', passwordHash: 'hash', fullName: 'Owner' },
-        }),
+        prisma.withTenant(a.tenantId, (tx) =>
+          tx.user.create({
+            data: {
+              tenantId: a.tenantId,
+              email: 'Owner@Example.com',
+              passwordHash: 'hash',
+              fullName: 'Owner',
+            },
+          }),
+        ),
       ).rejects.toThrow(/check constraint/i);
     });
 

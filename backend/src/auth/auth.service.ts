@@ -75,7 +75,12 @@ export class AuthService {
 
   async login(dto: LoginDto, meta: RequestMeta): Promise<SessionResponse> {
     const tenantId = await this.prisma.resolveTenantId(dto.tenant);
-    const user = await this.prisma.user.findUnique({ where: { email: dto.email } });
+    // Les identifiants sont propres à chaque entreprise (ADR-004) : recherche dans CE tenant.
+    const user = tenantId
+      ? await this.prisma.withTenant(tenantId, (tx) =>
+          tx.user.findUnique({ where: { tenantId_email: { tenantId, email: dto.email } } }),
+        )
+      : null;
 
     // Compte ou entreprise inconnus : même temps de calcul, même réponse (pas d'énumération).
     if (!tenantId || !user) {
@@ -148,15 +153,17 @@ export class AuthService {
       });
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        failedLoginCount: 0,
-        lockedUntil: null,
-        lastLoginAt: now,
-        ...(upgradedHash ? { passwordHash: upgradedHash } : {}),
-      },
-    });
+    await this.prisma.withTenant(tenantId, (tx) =>
+      tx.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: now,
+          ...(upgradedHash ? { passwordHash: upgradedHash } : {}),
+        },
+      }),
+    );
 
     return this.buildSessionResponse(
       outcome.membership.id,
@@ -172,20 +179,24 @@ export class AuthService {
     tenantId: string,
     meta: RequestMeta,
   ): Promise<void> {
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { failedLoginCount: { increment: 1 } },
-      select: { failedLoginCount: true },
-    });
+    const updated = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.user.update({
+        where: { id: userId },
+        data: { failedLoginCount: { increment: 1 } },
+        select: { failedLoginCount: true },
+      }),
+    );
     const locks = updated.failedLoginCount >= this.env.LOGIN_MAX_FAILURES;
     if (locks) {
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: {
-          failedLoginCount: 0,
-          lockedUntil: new Date(Date.now() + this.env.LOGIN_LOCK_MINUTES * 60_000),
-        },
-      });
+      await this.prisma.withTenant(tenantId, (tx) =>
+        tx.user.update({
+          where: { id: userId },
+          data: {
+            failedLoginCount: 0,
+            lockedUntil: new Date(Date.now() + this.env.LOGIN_LOCK_MINUTES * 60_000),
+          },
+        }),
+      );
     }
     // Audit uniquement si la personne est réellement membre de cette entreprise : un tiers ne
     // peut pas remplir le journal d'une entreprise en devinant un code entreprise.
@@ -378,7 +389,9 @@ export class AuthService {
   // ───────────────────────────── Mot de passe ─────────────────────────────
 
   async changePassword(auth: AuthContext, dto: ChangePasswordDto): Promise<void> {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId } });
+    const user = await this.prisma.withTenant(auth.tenantId, (tx) =>
+      tx.user.findFirstOrThrow({ where: { id: auth.userId, tenantId: auth.tenantId } }),
+    );
     if (!(await this.passwords.verify(dto.currentPassword, user.passwordHash))) {
       throw new BadRequestException({
         code: 'invalid_current_password',

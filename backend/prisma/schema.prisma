@@ -106,6 +106,7 @@ model Tenant {
   branches        Branch[]
   devices         Device[]
   memberships     Membership[]
+  users           User[]
   roles           Role[]
   rolePermissions RolePermission[]
   userPermissions UserPermission[]
@@ -188,7 +189,8 @@ model Device {
 /// l'appartenance à un tenant passe exclusivement par `memberships`.
 model User {
   id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email              String     @unique @db.VarChar(254)
+  tenantId           String     @map("tenant_id") @db.Uuid
+  email              String     @db.VarChar(254)
   passwordHash       String     @map("password_hash") @db.VarChar(255)
   fullName           String     @map("full_name") @db.VarChar(200)
   status             UserStatus @default(active)
@@ -202,12 +204,16 @@ model User {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  /// Un compte appartient à UNE seule entreprise (index unique sur memberships.user_id) :
-  /// le mot de passe est global, donc un administrateur ne doit jamais pouvoir agir sur un compte
-  /// partagé avec une autre entreprise.
+  /// Identifiants PROPRES À CHAQUE ENTREPRISE (ADR-004) : le même e-mail peut exister dans
+  /// plusieurs entreprises avec des mots de passe indépendants ; aucun administrateur ne peut
+  /// agir sur le compte d'une autre entreprise (RLS forcée + clés composites).
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   membership      Membership?
   userPermissions UserPermission[]
   refreshSessions RefreshSession[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
 
   @@map("users")
 }
@@ -267,12 +273,11 @@ model Membership {
   updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user   User    @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
   role   Role    @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict)
   branch Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, userId])
-  @@unique([userId])
   @@index([tenantId, roleId])
   @@map("memberships")
 }
@@ -287,7 +292,7 @@ model UserPermission {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user       User       @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
   permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, userId, permissionId])
@@ -309,7 +314,7 @@ model RefreshSession {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  user   User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user   User    @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Restrict)
   device Device? @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict)
 
   @@index([tenantId, userId])
