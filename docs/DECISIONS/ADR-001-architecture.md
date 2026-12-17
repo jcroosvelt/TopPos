@@ -1,6 +1,6 @@
 # ADR-001 — Architecture générale, versions et organisation du dépôt
 
-- **Statut :** Acceptée (à confirmer par le propriétaire sur le point 2)
+- **Statut :** Acceptée. Monorepo **confirmé par le propriétaire** le 2026-12-17 (à rouvrir si accès différenciés, cycles de versions indépendants ou équipes distinctes).
 - **Date :** 2026-12-17
 
 ## Contexte
