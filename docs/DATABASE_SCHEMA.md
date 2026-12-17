@@ -102,6 +102,13 @@ stock_movements, stock_counts, stock_count_items` : `tenant_id`, RLS forcée (`t
 `(tenant_id, id)`. `stock_movements` en ajout seul (triggers + privilèges), CHECK de signe par type, delta ≠ 0.
 Un seul inventaire ouvert par succursale (index unique partiel). Voir ADR-005.
 
+## 5ter. Phase 3 — caisse et ventes
+Tables `payment_methods, cash_sessions, cash_movements, sales, sale_lines, sale_payments, sale_returns,
+sale_return_lines, document_sequences` : RLS forcée, FK composites. Ajout seul : `cash_movements`, `sale_lines`,
+`sale_payments`, `sale_returns`, `sale_return_lines` ; `sales` ne tolère que le passage à `voided` (trigger
+`sales_guard`). Une session ouverte par caissier et succursale (index unique partiel). CHECK de cohérence des
+montants (`total = sous-total − remise + taxe`, `encaissé ≥ total`). Voir ADR-006.
+
 ## 6. Tables prévues (phases suivantes, non créées)
 
 Catalogue (`products`, `categories`, `brands`, `product_variants`, `units`, `barcodes`,

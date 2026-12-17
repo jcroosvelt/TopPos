@@ -18,6 +18,11 @@
 - Chaque nouveau module doit fournir : cas nominal, erreurs, permissions, isolation tenant,
   comportement hors connexion documenté.
 
+## Phase 3
+`test/db/api-phase3.db-spec.ts` (24 tests, API complète sur PostgreSQL réel) : session de caisse, vente
+multi-paiements, monnaie, stock insuffisant (rien n'est créé), idempotence et conflit, remises et permission,
+annulation, retours partiels sans dérive d'arrondi, isolation entre entreprises, ajout seul.
+
 ## Tests obligatoires à venir (master prompt §5.7)
 Vente hors ligne, crash après vente, redémarrage, requête répétée, réponse perdue, synchronisation
 partielle, mise à jour avec opérations en attente, deux appareils vendant le même article,

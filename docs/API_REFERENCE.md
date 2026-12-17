@@ -34,7 +34,7 @@ Codes d'erreur métier : `invalid_credentials`, `account_locked` (429), `device_
 `privilege_escalation`, `role_immutable`, `role_in_use`, `role_exists`, `email_taken`,
 `branch_code_taken`, `version_conflict`.
 
-## Permissions (catalogue, 21)
+## Permissions (catalogue, 22)
 `sales.view/create/refund/cancel`, `products.view/create/edit/edit_price`, `inventory.view/adjust`,
 `purchases.manage`, `expenses.manage`, `customers.manage`, `cash.manage`, `reports.view`,
 `users.manage`, `roles.manage`, `branches.manage`, `devices.manage`, `settings.manage`, `audit.view`.
@@ -67,3 +67,25 @@ Codes d'erreur : `unit_code_taken`, `category_name_taken`, `brand_name_taken`, `
 `barcode_taken`, `insufficient_stock` (409), `initial_stock_exists`, `stock_not_tracked`, `quantity_must_be_integer`,
 `direction_required`, `reason_required`, `invalid_quantity`, `invalid_idempotency_key`, `idempotency_conflict` (422),
 `branch_forbidden` (403), `branch_inactive`, `count_already_open`, `count_not_open`, `permission_denied` (403).
+
+## Caisse et ventes (Phase 3)
+
+Montants : chaînes décimales (2 décimales). `Idempotency-Key` **obligatoire** sur `POST /sales` et `POST /sales/:id/returns` (201 créé / 200 rejeu).
+
+| Méthode | Route | Permission | Notes |
+|---|---|---|---|
+| GET/POST/PATCH | `/payment-methods[/:id]` | `sales.view` / `settings.manage` | |
+| POST | `/cash-sessions` | `cash.manage` | ouverture, fonds de caisse |
+| GET | `/cash-sessions`, `/cash-sessions/current`, `/cash-sessions/:id` | `cash.manage` | rapport : espèces attendues |
+| POST | `/cash-sessions/:id/movements` | `cash.manage` | dépôt / retrait / dépense, motif obligatoire |
+| POST | `/cash-sessions/:id/close` | `cash.manage` | comptage, écart |
+| POST | `/sales` | `sales.create` | remise : `sales.discount` |
+| GET | `/sales`, `/sales/:id` | `sales.view` | reçu complet |
+| POST | `/sales/:id/void` | `sales.cancel` | |
+| POST | `/sales/:id/returns` | `sales.refund` | |
+
+Codes d'erreur : `no_open_session`, `session_already_open`, `session_closed`, `insufficient_cash`, `payment_insufficient`,
+`change_requires_cash`, `amount_precision`, `invalid_amount`, `total_must_be_positive`, `discount_conflict`, `discount_too_high`,
+`no_wholesale_price`, `sale_already_voided`, `sale_has_returns`, `sale_voided`, `return_exceeds_sold`, `refund_exceeds_paid`,
+`refund_must_be_positive`, `duplicate_line`, `payment_method_code_taken`, `payment_method_inactive`,
+`idempotency_key_required`, `idempotency_conflict` (422), `insufficient_stock` (409).

@@ -1,5 +1,18 @@
 # Changelog
 
+## [Phase 3] — 2026-12-17 — Caisse et ventes
+
+### Ajouté
+- **Backend** : moyens de paiement, sessions de caisse (fonds, mouvements, clôture avec écart), ventes
+  (remises, prix de gros, taxes, multi-paiements, monnaie), idempotence, numérotation atomique, annulation,
+  retours partiels. Permission `sales.discount` (22 permissions). Migration `20261221000000_cash_and_sales`
+  (+ retour arrière). Voir ADR-006.
+- **Flutter** : voir section suivante du compte rendu.
+
+### Non réalisé / reporté
+Ventes à crédit et clients, mise en attente, multi-devises, paiement mobile réel, impression, rapports, hors ligne (Phase 4).
+Migration Phase 3 non appliquée au projet Neon.
+
 ## [Phase 2] — 2026-12-17 — Catalogue et stocks
 
 ### Ajouté
