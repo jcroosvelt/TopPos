@@ -125,7 +125,7 @@ Codes : `customer_required`, `credit_not_allowed`, `credit_limit_exceeded`, `cus
 
 ## Rapports et administration (Phase 6, lecture seule)
 
-Tous : `reports.view`, filtres `from`/`to` (jours UTC, bornes incluses), `branchId`, `format=json|csv`. Réponse commune :
+Tous : `reports.view`, filtres `from`/`to` (jours dans le fuseau du commerce, bornes incluses), `branchId`, `format=json|csv`. Réponse commune :
 `{ title, currency, period, columns, rows, totals, truncated, notes }` (montants en chaînes décimales).
 
 | Route | Paramètres | Contenu |

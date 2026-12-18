@@ -51,9 +51,9 @@ avec `customerId`/`onCredit`), parcours clients/règlement avec clé d'idempoten
 absente sans `sales.credit`, client obligatoire, envoi).
 
 ## Phase 6 — rapports et administration
-Backend `test/db/api-phase6.db-spec.ts` (14 tests, PostgreSQL réel) : totaux exacts sur un jeu de données chiffré (ventes, crédit,
+Backend `test/db/api-phase6.db-spec.ts` (16 tests, PostgreSQL réel) : totaux exacts sur un jeu de données chiffré (ventes, crédit,
 annulation, retour, dépense annulée, achat partiel) ; cohérence entre regroupements et avec `GET /finance/summary` ; CSV (BOM,
 neutralisation de `=`) ; permissions, restriction de succursale, validation des paramètres, isolation entre entreprises.
 Flutter `test/features/phase6` (6 tests) : modèles, chemins d'API, écran Rapports (alertes, tableau de bord, tableau, regroupement),
 menu selon les droits, journal d'audit, paramètres (PATCH avec `version`, sans devise ni `tenantId`).
-Non couvert : volumétrie, Neon réel, appareil réel.
+Fuseau du commerce (jour local) et volumétrie (20 000 ventes, entreprise dédiée, < 5 s). Non couvert : Neon réel, appareil réel.

@@ -16,7 +16,6 @@ import {
 import { MAX_ROWS, ReportCell, ReportColumn, ReportTable } from './report-types';
 
 const dayStart = (d: string) => new Date(`${d}T00:00:00.000Z`);
-const dayAfter = (d: string) => new Date(dayStart(d).getTime() + 86_400_000);
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 type Dec = Prisma.Decimal;
@@ -32,8 +31,12 @@ const q3 = (v: Dec | null | undefined): string => dec(v ?? 0).toFixed(3);
 interface Scope {
   tenantId: string;
   branchId: string | null;
-  from: Date;
-  to: Date;
+  /** Bornes de période en SQL, interprétées dans le fuseau du commerce (jour local entier). */
+  from: Prisma.Sql;
+  to: Prisma.Sql;
+  fromDate: Prisma.Sql;
+  toDate: Prisma.Sql;
+  tz: string;
   fromStr: string | null;
   toStr: string | null;
 }
@@ -48,22 +51,47 @@ interface Scope {
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private scope(auth: AuthContext, q: { from?: string; to?: string; branchId?: string }): Scope {
+  private async scope(
+    auth: AuthContext,
+    q: { from?: string; to?: string; branchId?: string },
+  ): Promise<Scope> {
     if (q.branchId && auth.branchId && auth.branchId !== q.branchId) {
       throw new ForbiddenException({
         code: 'branch_forbidden',
         message: "Vous n'avez pas accès à cette succursale.",
       });
     }
+    const tz = await this.timezone(auth.tenantId);
     return {
       tenantId: auth.tenantId,
       // Un utilisateur rattaché à une succursale ne voit jamais les autres.
       branchId: q.branchId ?? auth.branchId ?? null,
-      from: q.from ? dayStart(q.from) : new Date('1970-01-01T00:00:00.000Z'),
-      to: q.to ? dayAfter(q.to) : new Date('2999-01-01T00:00:00.000Z'),
+      tz,
+      from: q.from
+        ? Prisma.sql`((${q.from}::date)::timestamp AT TIME ZONE ${tz})`
+        : Prisma.sql`'1970-01-01T00:00:00Z'::timestamptz`,
+      to: q.to
+        ? Prisma.sql`(((${q.to}::date + 1))::timestamp AT TIME ZONE ${tz})`
+        : Prisma.sql`'2999-01-01T00:00:00Z'::timestamptz`,
+      fromDate: q.from ? Prisma.sql`${q.from}::date` : Prisma.sql`'1970-01-01'::date`,
+      toDate: q.to ? Prisma.sql`(${q.to}::date + 1)` : Prisma.sql`'2999-01-01'::date`,
       fromStr: q.from ?? null,
       toStr: q.to ?? null,
     };
+  }
+
+  /** Fuseau du commerce ; « UTC » si la valeur enregistrée est inconnue de la plateforme. */
+  private async timezone(tenantId: string): Promise<string> {
+    const b = await this.prisma.withTenant(tenantId, (tx) =>
+      tx.business.findFirst({ where: { tenantId }, select: { timezone: true } }),
+    );
+    const tz = b?.timezone ?? 'UTC';
+    try {
+      new Intl.DateTimeFormat('fr', { timeZone: tz });
+      return tz;
+    } catch {
+      return 'UTC';
+    }
   }
 
   private async table(
@@ -100,7 +128,7 @@ export class ReportsService {
   // ───────────── Ventes ─────────────
 
   async sales(auth: AuthContext, q: SalesReportQuery): Promise<ReportTable> {
-    const s = this.scope(auth, q);
+    const s = await this.scope(auth, q);
     const group = q.groupBy ?? 'day';
     const T = s.tenantId;
     const br = s.branchId;
@@ -116,13 +144,13 @@ export class ReportsService {
       if (group === 'day' || group === 'cashier' || group === 'branch') {
         const key =
           group === 'day'
-            ? Prisma.sql`to_char(x.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+            ? Prisma.sql`to_char(x.occurred_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD')`
             : group === 'cashier'
               ? Prisma.sql`x.cashier_user_id::text`
               : Prisma.sql`x.branch_id::text`;
         const label =
           group === 'day'
-            ? Prisma.sql`to_char(x.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+            ? Prisma.sql`MAX(to_char(x.occurred_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD'))`
             : group === 'cashier'
               ? Prisma.sql`COALESCE(MAX(u.full_name), '—')`
               : Prisma.sql`COALESCE(MAX(b.name), '—')`;
@@ -154,7 +182,7 @@ export class ReportsService {
                  SUM(x.net) AS net, SUM(x.tax_total) AS tax, SUM(x.total) AS total,
                  SUM(x.credit_amount) AS credit
           FROM x ${joins}
-          GROUP BY ${key}
+          GROUP BY 1
           ORDER BY ${group === 'day' ? Prisma.sql`1 ASC` : Prisma.sql`SUM(x.total) DESC`}`);
         return this.table(
           s,
@@ -220,7 +248,7 @@ export class ReportsService {
           JOIN products p ON p.tenant_id = v.tenant_id AND p.id = v.product_id
           LEFT JOIN categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
           WHERE ${base}
-          GROUP BY ${key}
+          GROUP BY 1
           ORDER BY SUM(l.net_amount) DESC, 2 ASC`);
         const columns = [
           col('label', group === 'product' ? 'Article' : 'Catégorie', 'text'),
@@ -310,10 +338,10 @@ export class ReportsService {
   // ───────────── Retours ─────────────
 
   async returns(auth: AuthContext, q: PeriodQuery): Promise<ReportTable> {
-    const s = this.scope(auth, q);
+    const s = await this.scope(auth, q);
     const rows = await this.prisma.withTenant(s.tenantId, (tx) =>
       tx.$queryRaw<Array<{ k: string; n: number; refund: Dec }>>(Prisma.sql`
-        SELECT to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS k,
+        SELECT to_char(r.created_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD') AS k,
                COUNT(*)::int AS n, SUM(r.refund_total) AS refund
         FROM sale_returns r
         JOIN sales s ON s.tenant_id = r.tenant_id AND s.id = r.sale_id
@@ -339,7 +367,7 @@ export class ReportsService {
   // ───────────── Stocks ─────────────
 
   async stock(auth: AuthContext, q: StockReportQuery): Promise<ReportTable> {
-    const s = this.scope(auth, { branchId: q.branchId });
+    const s = await this.scope(auth, { branchId: q.branchId });
     const lowOnly = q.lowOnly === 'true';
     const rows = await this.prisma.withTenant(s.tenantId, (tx) =>
       tx.$queryRaw<
@@ -391,15 +419,15 @@ export class ReportsService {
   // ───────────── Achats ─────────────
 
   async purchases(auth: AuthContext, q: PurchasesReportQuery): Promise<ReportTable> {
-    const s = this.scope(auth, q);
+    const s = await this.scope(auth, q);
     const group = q.groupBy ?? 'day';
     const key =
       group === 'day'
-        ? Prisma.sql`to_char(x.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+        ? Prisma.sql`to_char(x.created_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD')`
         : Prisma.sql`x.supplier_id::text`;
     const label =
       group === 'day'
-        ? Prisma.sql`to_char(x.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+        ? Prisma.sql`MAX(to_char(x.created_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD'))`
         : Prisma.sql`COALESCE(MAX(sp.name), '—')`;
     const join =
       group === 'supplier'
@@ -418,7 +446,7 @@ export class ReportsService {
             AND (${s.branchId}::uuid IS NULL OR p.branch_id = ${s.branchId}::uuid))
         SELECT ${key} AS k, ${label} AS label, COUNT(*)::int AS n,
                SUM(x.total) AS total, SUM(x.paid) AS paid
-        FROM x ${join} GROUP BY ${key}
+        FROM x ${join} GROUP BY 1
         ORDER BY ${group === 'day' ? Prisma.sql`1 ASC` : Prisma.sql`SUM(x.total) DESC`}`),
     );
     return this.table(
@@ -449,7 +477,7 @@ export class ReportsService {
   // ───────────── Dépenses ─────────────
 
   async expenses(auth: AuthContext, q: ExpensesReportQuery): Promise<ReportTable> {
-    const s = this.scope(auth, q);
+    const s = await this.scope(auth, q);
     const group = q.groupBy ?? 'category';
     const key =
       group === 'day'
@@ -457,7 +485,7 @@ export class ReportsService {
         : Prisma.sql`e.category_id::text`;
     const label =
       group === 'day'
-        ? Prisma.sql`to_char(e.expense_date, 'YYYY-MM-DD')`
+        ? Prisma.sql`MAX(to_char(e.expense_date, 'YYYY-MM-DD'))`
         : Prisma.sql`COALESCE(MAX(c.name), '—')`;
     const join =
       group === 'category'
@@ -468,9 +496,9 @@ export class ReportsService {
         SELECT ${key} AS k, ${label} AS label, COUNT(*)::int AS n, SUM(e.amount) AS amount
         FROM expenses e ${join}
         WHERE e.tenant_id = ${s.tenantId}::uuid AND e.status = 'recorded'
-          AND e.expense_date >= ${s.from}::date AND e.expense_date < ${s.to}::date
+          AND e.expense_date >= ${s.fromDate} AND e.expense_date < ${s.toDate}
           AND (${s.branchId}::uuid IS NULL OR e.branch_id = ${s.branchId}::uuid)
-        GROUP BY ${key}
+        GROUP BY 1
         ORDER BY ${group === 'day' ? Prisma.sql`1 ASC` : Prisma.sql`SUM(e.amount) DESC`}`),
     );
     return this.table(
@@ -490,7 +518,7 @@ export class ReportsService {
   // ───────────── Créances et dettes ─────────────
 
   async debts(auth: AuthContext, q: DebtsReportQuery): Promise<ReportTable> {
-    const s = this.scope(auth, {});
+    const s = await this.scope(auth, {});
     const kind = q.kind ?? 'customers';
     const rows = await this.prisma.withTenant(s.tenantId, (tx) =>
       kind === 'customers'
@@ -559,7 +587,7 @@ export class ReportsService {
   // ───────────── Sessions de caisse ─────────────
 
   async cashSessions(auth: AuthContext, q: PeriodQuery): Promise<ReportTable> {
-    const s = this.scope(auth, q);
+    const s = await this.scope(auth, q);
     const rows = await this.prisma.withTenant(s.tenantId, (tx) =>
       tx.$queryRaw<
         Array<{
@@ -632,9 +660,10 @@ export class ReportsService {
   // ───────────── Tableau de bord ─────────────
 
   async dashboard(auth: AuthContext, q: DashboardQuery) {
-    const today = q.date ?? isoDay(new Date());
-    const s = this.scope(auth, { branchId: q.branchId, from: today, to: today });
-    const week = this.scope(auth, {
+    const tz0 = await this.timezone(auth.tenantId);
+    const today = q.date ?? new Intl.DateTimeFormat('en-CA', { timeZone: tz0 }).format(new Date());
+    const s = await this.scope(auth, { branchId: q.branchId, from: today, to: today });
+    const week = await this.scope(auth, {
       branchId: q.branchId,
       from: isoDay(new Date(dayStart(today).getTime() - 6 * 86_400_000)),
       to: today,
@@ -646,7 +675,7 @@ export class ReportsService {
       const one = async (p: Promise<Array<{ v: Dec | number | null }>>) => (await p)[0]?.v ?? 0;
       const dayAgg = (sc: Scope) =>
         tx.$queryRaw<Array<{ k: string; n: number; total: Dec }>>(Prisma.sql`
-          SELECT to_char(s.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS k,
+          SELECT to_char(s.occurred_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD') AS k,
                  COUNT(*)::int AS n, SUM(s.total) AS total
           FROM sales s
           WHERE s.tenant_id = ${T}::uuid AND s.status = 'completed'
@@ -724,8 +753,8 @@ export class ReportsService {
         openCashSessions: openSessions,
         last7Days: last7,
         topProducts: top.map((t) => ({ label: t.label, quantity: q3(t.qty), netExTax: m(t.net) })),
-        notice:
-          'Le jour est le jour UTC ; le fuseau de la succursale n’est pas encore pris en compte.',
+        timezone: s.tz,
+        notice: 'Les jours sont calculés dans le fuseau horaire du commerce (Paramètres).',
       };
     });
   }

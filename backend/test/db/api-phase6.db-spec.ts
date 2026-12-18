@@ -347,6 +347,74 @@ describe('API Phase 6 — rapports, tableau de bord, exports, alertes (PostgreSQ
     await h.get(owner, '/reports/sales?format=pdf').expect(400);
   });
 
+  it('volumétrie : 20 000 ventes (entreprise dédiée), rapports exacts et rapides', async () => {
+    // Entreprise séparée : les journaux sont en ajout seul, les lignes insérées ne peuvent pas être supprimées.
+    const vt = await h.provision('vol');
+    const vOwner = await h.activate(vt);
+    const vBranch = (await h.get(vOwner, '/branches').expect(200)).body[0].id as string;
+    const unit = (await h.get(vOwner, '/units').expect(200)).body.find(
+      (u: { code: string }) => u.code === 'pce',
+    ).id;
+    const prod = await h
+      .post(vOwner, '/products', {
+        name: 'Eau',
+        unitId: unit,
+        variants: [{ salePrice: '10.00', costPrice: '4.00' }],
+      })
+      .expect(201);
+    const variant = prod.body.variants[0].id as string;
+    const sess = await h
+      .post(vOwner, '/cash-sessions', { branchId: vBranch, openingFloat: '0' })
+      .expect(201);
+    const cashier = (
+      await h.sql<{ cashier_user_id: string }>(
+        `SELECT cashier_user_id FROM cash_sessions WHERE id = $1`,
+        [sess.body.id],
+      )
+    )[0]!.cashier_user_id;
+    await h.sql(
+      `WITH ins AS (
+         INSERT INTO sales (tenant_id, branch_id, session_id, cashier_user_id, number, status, currency,
+                            subtotal, discount_total, tax_total, total, tendered, change_given,
+                            idempotency_key, occurred_at)
+         SELECT $1, $2, $3, $4, 'VOL-' || g, 'completed', 'HTG', 10, 0, 0, 10, 10, 0,
+                'vol-key-' || g, now() - (g % 30) * interval '1 day'
+         FROM generate_series(1, 20000) g RETURNING id)
+       INSERT INTO sale_lines (tenant_id, sale_id, variant_id, product_name, variant_name, sku, track_stock,
+                               quantity, unit_price, cost_price, discount_amount, tax_rate, net_amount,
+                               tax_amount, line_total)
+       SELECT $1, id, $5, 'Eau', '', 'EAU', false, 1, 10, 4, 0, 0, 10, 0, 10 FROM ins`,
+      [vt.tenantId, vBranch, sess.body.id, cashier, variant],
+    );
+    const q = `from=2000-01-01&to=${to}`;
+    const t0 = Date.now();
+    const days = await rep(`/reports/sales?groupBy=day&${q}`, vOwner);
+    const byProduct = await rep(`/reports/sales?groupBy=product&${q}`, vOwner);
+    const dash = (await h.get(vOwner, '/reports/dashboard').expect(200)).body;
+    const ms = Date.now() - t0;
+    expect(days.totals.count).toBe(20000);
+    expect(days.totals.total).toBe('200000.0000');
+    expect(byProduct.totals.netExTax).toBe(days.totals.netExTax);
+    expect(byProduct.totals.margin).toBe('120000.0000');
+    expect(dash.last7Days).toHaveLength(7);
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it('fuseau du commerce : les jours suivent le fuseau configuré', async () => {
+    const biz = (await h.get(owner, '/business').expect(200)).body;
+    const tz = 'Pacific/Kiritimati'; // UTC+14 : le jour local diffère souvent du jour UTC
+    await h.patch(owner, '/business', { version: biz.version, timezone: tz }).expect(200);
+    const local = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    const day = await rep(`/reports/sales?groupBy=day&from=${local}&to=${local}`);
+    expect(day.totals.count).toBe(3);
+    expect(day.rows[0].key).toBe(local);
+    const d = (await h.get(owner, '/reports/dashboard').expect(200)).body;
+    expect(d.date).toBe(local);
+    expect(d.timezone).toBe(tz);
+    expect(d.salesCount).toBe(3);
+    await h.patch(owner, '/business', { version: biz.version + 1, timezone: 'UTC' }).expect(200);
+  });
+
   it('isolation entre entreprises : aucune donnée de l’autre tenant', async () => {
     const d = (await h.get(otherOwner, '/reports/dashboard').expect(200)).body;
     expect(d.salesCount).toBe(0);

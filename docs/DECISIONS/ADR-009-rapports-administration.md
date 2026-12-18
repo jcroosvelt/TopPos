@@ -38,17 +38,18 @@ La cohérence avec les transactions est un critère d'acceptation testé (voir �
 - **PDF et XLSX non implémentés** (le cahier des charges cite PDF, CSV, XLSX) : ils exigent de nouvelles dépendances ;
   à décider séparément (ADR). Le CSV s'ouvre dans tous les tableurs.
 - Pas de rapport par employé pour les retours/achats/dépenses ; pas de rapport de mouvements de stock ni de comptage.
-- Le « jour » du tableau de bord et des regroupements par jour est le **jour UTC** ; le fuseau du commerce (stocké mais
-  non appliqué) sera pris en compte dans une phase ultérieure.
+- Les jours (bornes de période, regroupements par jour, « aujourd'hui ») suivent le **fuseau horaire du commerce**
+  (Paramètres) ; un fuseau inconnu retombe sur UTC. Les dates d'entrée `from`/`to` sont des jours locaux.
 - Rapports **en ligne seulement** (pas de calcul local hors connexion).
 - Pas de graphiques avancés : barres des 7 derniers jours et tableaux.
 - Notifications sans historique ni envoi (e-mail/push).
-- Non testé sur Neon réel, appareil Android réel, ni en charge (gros volumes). Les requêtes agrègent sans cache : à
-  profiler avant une forte volumétrie (les index existants couvrent `tenant_id` + date).
+- Non testé sur Neon réel ni sur appareil Android réel. Volumétrie : mesurée en local sur **20 000 ventes** (trois
+  rapports + tableau de bord en environ 1 s sur PostgreSQL local) ; sans cache, donc à re-mesurer sur Neon avant une
+  très forte volumétrie.
 
 ## Tests
-`backend/test/db/api-phase6.db-spec.ts` (14 tests, PostgreSQL réel, RLS active) : jeu de données chiffré à la main
+`backend/test/db/api-phase6.db-spec.ts` (16 tests, PostgreSQL réel, RLS active) : jeu de données chiffré à la main
 (ventes, crédit, annulation, retour, dépense annulée, achat partiel) ; totaux exacts par jour/employé/succursale/article/catégorie/paiement ;
 **égalité des totaux entre regroupements** ; égalité avec `GET /finance/summary` (CA net, dépenses, créances, dettes, valeur du stock) ;
-CSV (BOM, neutralisation) ; permissions et restriction de succursale ; validation des paramètres ; isolation entre deux entreprises.
+CSV (BOM, neutralisation) ; permissions et restriction de succursale ; validation des paramètres ; isolation entre deux entreprises ; **fuseau du commerce** ; **volumétrie 20 000 ventes**.
 Flutter `test/features/phase6` (6 tests).
