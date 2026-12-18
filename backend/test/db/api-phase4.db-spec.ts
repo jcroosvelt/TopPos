@@ -316,6 +316,8 @@ describe('API Phase 4 — synchronisation hors ligne (PostgreSQL réel, RLS acti
       );
       expect(first.body.paymentMethods.map((m: { code: string }) => m.code)).toContain('cash');
       expect(first.body.hasMore).toBe(false);
+      expect(first.body.business.currency).toMatch(/^[A-Z]{3}$/);
+      expect(first.body.branch).toMatchObject({ id: branchId });
 
       // Rien de neuf ensuite (hors produit en bordure de curseur).
       const cursor = first.body.cursor as string;

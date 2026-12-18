@@ -204,7 +204,11 @@ export class SyncService {
       const page = rows.slice(0, q.limit);
       const cursor = (hasMore ? rows[q.limit] : page[page.length - 1])?.updatedAt ?? since;
 
-      const [categories, methods, inventories] = await Promise.all([
+      const [business, branch, categories, methods, inventories] = await Promise.all([
+        tx.business.findFirstOrThrow({ where: { tenantId: auth.tenantId } }),
+        branchId
+          ? tx.branch.findFirst({ where: { tenantId: auth.tenantId, id: branchId } })
+          : Promise.resolve(null),
         tx.category.findMany({ where: { tenantId: auth.tenantId }, orderBy: { name: 'asc' } }),
         tx.paymentMethod.findMany({ where: { tenantId: auth.tenantId }, orderBy: { name: 'asc' } }),
         branchId
@@ -244,6 +248,8 @@ export class SyncService {
         balances: branchId
           ? inventories.map((i) => ({ variantId: i.variantId, quantity: qtyOut(i.quantity) }))
           : null,
+        business: { name: business.tradeName ?? business.name, currency: business.baseCurrency },
+        branch: branch ? { id: branch.id, name: branch.name } : null,
         branchId,
         cursor: cursor.toISOString(),
         hasMore,
