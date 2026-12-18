@@ -25,6 +25,7 @@ class ProductsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final products = ref.watch(productsProvider);
     final canCreate = profileOf(ref)?.can('products.create') ?? false;
+    final canEdit = profileOf(ref)?.can('products.edit') ?? false;
     return AppShell(
       title: 'Produits',
       child: Scaffold(
@@ -90,6 +91,11 @@ class ProductsPage extends ConsumerWidget {
                                   final p = items[i];
                                   final v = p.variants.first;
                                   return ListTile(
+                                    onTap: canEdit
+                                        ? () => context.push(
+                                            '/products/${p.id}/edit',
+                                          )
+                                        : null,
                                     title: Text(p.name),
                                     subtitle: Text(
                                       'SKU ${v.sku} · ${p.unit.code}'

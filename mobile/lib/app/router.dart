@@ -6,6 +6,7 @@ import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/brand_logo.dart';
 import '../features/auth/presentation/change_password_page.dart';
 import '../features/auth/presentation/login_page.dart';
+import '../features/catalog/presentation/product_edit_page.dart';
 import '../features/catalog/presentation/product_form_page.dart';
 import '../features/customers/presentation/customer_detail_page.dart';
 import '../features/customers/presentation/customers_page.dart';
@@ -84,6 +85,11 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.newProduct,
         builder: (context, state) => const ProductFormPage(),
+      ),
+      GoRoute(
+        path: '/products/:id/edit',
+        builder: (context, state) =>
+            ProductEditPage(productId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: AppRoutes.stock,

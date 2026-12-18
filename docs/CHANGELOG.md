@@ -10,6 +10,10 @@
 - **Retour / remboursement dans l'interface** (Phase 3), en ligne, clé d'idempotence, motif obligatoire.
 - **Retours sur ventes à crédit** (Phase 5) : migration `20261224000000_credit_sale_returns` (+ retour arrière) ; la valeur retournée
   réduit d'abord la créance, le reste est remboursé.
+- **Inventaire physique et historique des mouvements** dans l'écran Stock (Phase 2) : onglet « Inventaire » (ouvrir, saisir les
+  quantités comptées, clôturer avec correction des écarts, annuler) et historique par article.
+- **Modification des produits et variantes** (Phase 2) : écran d'édition (nom, suivi du stock, activation), ajout de variante,
+  modification (prix soumis à `products.edit_price`), ajout de code-barres ; concurrence optimiste via `version`.
 - **Documents manquants du §16** : `PRODUCT_OVERVIEW.md`, `AUTH_AND_PERMISSIONS.md`, `BUSINESS_RULES.md`.
 
 ### Défaut corrigé

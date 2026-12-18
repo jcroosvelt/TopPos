@@ -57,3 +57,9 @@ neutralisation de `=`) ; permissions, restriction de succursale, validation des 
 Flutter `test/features/phase6` (6 tests) : modèles, chemins d'API, écran Rapports (alertes, tableau de bord, tableau, regroupement),
 menu selon les droits, journal d'audit, paramètres (PATCH avec `version`, sans devise ni `tenantId`).
 Fuseau du commerce (jour local) et volumétrie (20 000 ventes, entreprise dédiée, < 5 s). Non couvert : Neon réel, appareil réel.
+
+## Complément Phases 2 à 6 (reprise des points non aboutis)
+Backend : `api-phase5.db-spec.ts` (retour sur vente à crédit : créance réduite d'abord, reste remboursé ; annulation) et aller-retour de
+la migration `20261224000000`. Flutter `test/features/phase7` : ticket PDF (génération, arithmétique des remises), onglet Inventaire et
+historique des mouvements (corps des requêtes, clôture), édition de produit et ajout de variante (`version` envoyée) ; `sales_test.dart`
+(parcours de retour). Non couvert : impression sur appareil réel (`Printing.layoutPdf`), scanner caméra, Neon réel.

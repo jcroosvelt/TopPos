@@ -82,7 +82,7 @@ Montants : chaînes décimales (2 décimales). `Idempotency-Key` **obligatoire**
 | POST | `/sales` | `sales.create` | remise : `sales.discount` |
 | GET | `/sales`, `/sales/:id` | `sales.view` | reçu complet |
 | POST | `/sales/:id/void` | `sales.cancel` | |
-| POST | `/sales/:id/returns` | `sales.refund` | |
+| POST | `/sales/:id/returns` | `sales.refund` | réponse : `creditReduction` (créance réduite en premier, ventes à crédit) et `cashRefund` (reste remboursé) |
 
 Codes d'erreur : `no_open_session`, `session_already_open`, `session_closed`, `insufficient_cash`, `payment_insufficient`,
 `change_requires_cash`, `amount_precision`, `invalid_amount`, `total_must_be_positive`, `discount_conflict`, `discount_too_high`,

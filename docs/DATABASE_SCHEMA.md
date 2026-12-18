@@ -136,3 +136,8 @@ Ajout seul (triggers + privilèges) : les deux journaux, `financial_transactions
 `sales_amounts_chk` devient `credit_amount = max(total − encaissé, 0)` et `change_given = max(encaissé − total, 0)`,
 `credit_amount > 0` exige un client. Signes imposés par CHECK (ex. `sale_credit > 0`, `payment < 0`). Voir ADR-008.
 Retour arrière : `prisma/rollbacks/20261223000000_customers_purchases_finance.down.sql` (refuse s'il existe des ventes à crédit).
+
+### Retours sur ventes à crédit (migration `20261224000000_credit_sale_returns`)
+Aucune table : les contraintes `customer_ledger_type_chk`, `customer_ledger_sign_chk` et `customer_ledger_sale_chk` acceptent le
+type `return_credit` (montant négatif, lié à la vente). Retour arrière : `prisma/rollbacks/20261224000000_credit_sale_returns.down.sql`
+(refuse s'il existe des lignes `return_credit`).

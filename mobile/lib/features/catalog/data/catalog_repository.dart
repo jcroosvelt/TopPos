@@ -77,6 +77,88 @@ class CatalogRepository {
     return Product.fromJson(j!);
   }
 
+  Future<Product> getProduct(String id) async {
+    final j = await _api.send('GET', '/products/$id');
+    return Product.fromJson(j!);
+  }
+
+  Future<void> updateProduct(
+    String id, {
+    required int version,
+    String? name,
+    bool? trackStock,
+    bool? isActive,
+    String? taxRate,
+  }) async {
+    await _api.send(
+      'PATCH',
+      '/products/$id',
+      body: {
+        'version': version,
+        'name': ?name?.trim(),
+        'trackStock': ?trackStock,
+        'isActive': ?isActive,
+        'taxRate': ?taxRate,
+      },
+    );
+  }
+
+  Future<void> addVariant(
+    String productId, {
+    required String salePrice,
+    String? name,
+    String? costPrice,
+    String? sku,
+    String? barcode,
+    String? minStock,
+  }) async {
+    await _api.send(
+      'POST',
+      '/products/$productId/variants',
+      body: {
+        'salePrice': salePrice,
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+        'costPrice': ?costPrice,
+        if (sku != null && sku.trim().isNotEmpty) 'sku': sku.trim(),
+        if (barcode != null && barcode.trim().isNotEmpty)
+          'barcodes': [barcode.trim()],
+        'minStock': ?minStock,
+      },
+    );
+  }
+
+  /// Les champs de prix exigent `products.edit_price` côté serveur.
+  Future<void> updateVariant(
+    String id, {
+    required int version,
+    String? name,
+    String? salePrice,
+    String? costPrice,
+    String? minStock,
+    bool? isActive,
+  }) async {
+    await _api.send(
+      'PATCH',
+      '/variants/$id',
+      body: {
+        'version': version,
+        'name': ?name?.trim(),
+        'salePrice': ?salePrice,
+        'costPrice': ?costPrice,
+        'minStock': ?minStock,
+        'isActive': ?isActive,
+      },
+    );
+  }
+
+  Future<void> addBarcode(String variantId, String code) async {
+    await _api.send(
+      'POST',
+      '/variants/$variantId/barcodes',
+      body: {'code': code.trim()},
+    );
+  }
+
   Future<List<StockBalance>> balances(String branchId) async {
     final j = await _api.send(
       'GET',
