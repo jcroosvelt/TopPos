@@ -39,8 +39,9 @@ class LocalSales {
     if (existing != null) return _toReceipt(existing, await _outbox.get(opId));
 
     final subtotal = lines.fold<int>(0, (a, l) => a + l.grossCents);
+    final discount = lines.fold<int>(0, (a, l) => a + l.discountCents);
     final tax = lines.fold<int>(0, (a, l) => a + l.taxCentsValue);
-    final total = subtotal + tax;
+    final total = subtotal - discount + tax;
     final paid = [for (final p in payments) parseScaled(p.amount, 2) ?? 0];
     final tendered = paid.fold<int>(0, (a, c) => a + c);
     if (lines.isEmpty) throw ArgumentError('Vente vide.');
@@ -74,6 +75,8 @@ class LocalSales {
               'variantId': l.variantId,
               'quantity': l.quantity,
               if (l.wholesale) 'priceTier': 'wholesale',
+              if (l.discountPercent != null)
+                'discountPercent': l.discountPercent,
             },
         ],
         'payments': [
@@ -95,7 +98,7 @@ class LocalSales {
       'cashier': {'name': cashierName},
       'currency': business['currency'] ?? '',
       'subtotal': formatCents(subtotal),
-      'discountTotal': '0.00',
+      'discountTotal': formatCents(discount),
       'taxTotal': formatCents(tax),
       'total': formatCents(total),
       'tendered': formatCents(tendered),

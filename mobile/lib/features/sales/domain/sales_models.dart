@@ -135,6 +135,7 @@ class SaleSummary {
 
 class ReceiptLine {
   const ReceiptLine({
+    this.id,
     required this.name,
     required this.quantity,
     required this.unitPrice,
@@ -145,6 +146,7 @@ class ReceiptLine {
     final variant = j['variantName'] as String?;
     final product = j['productName'] as String;
     return ReceiptLine(
+      id: j['id'] as String?,
       name: variant == null || variant.isEmpty
           ? product
           : '$product — $variant',
@@ -154,6 +156,7 @@ class ReceiptLine {
     );
   }
 
+  final String? id;
   final String name;
   final String quantity;
   final String unitPrice;
@@ -273,6 +276,7 @@ class CartLine {
     required this.allowDecimal,
     this.wholesale = false,
     this.wholesalePrice,
+    this.discountPercent,
   });
 
   final String variantId;
@@ -284,8 +288,23 @@ class CartLine {
   final bool wholesale;
   final String? wholesalePrice;
 
+  /// Remise en pourcentage (« 10 », « 12.5 »), 2 décimales maximum ; null = aucune.
+  final String? discountPercent;
+
   String get effectivePrice =>
       wholesale && wholesalePrice != null ? wholesalePrice! : unitPrice;
+
+  CartLine withDiscount(String? percent) => CartLine(
+    variantId: variantId,
+    name: name,
+    unitPrice: unitPrice,
+    taxRate: taxRate,
+    quantity: quantity,
+    allowDecimal: allowDecimal,
+    wholesale: wholesale,
+    wholesalePrice: wholesalePrice,
+    discountPercent: percent,
+  );
 
   CartLine copyWith({String? quantity, bool? wholesale}) => CartLine(
     variantId: variantId,
@@ -296,6 +315,7 @@ class CartLine {
     allowDecimal: allowDecimal,
     wholesale: wholesale ?? this.wholesale,
     wholesalePrice: wholesalePrice,
+    discountPercent: discountPercent,
   );
 
   int get grossCents => lineGrossCents(
@@ -303,7 +323,14 @@ class CartLine {
     parseScaled(quantity, 3) ?? 0,
   );
 
-  int get taxCentsValue => taxCents(grossCents, parseScaled(taxRate, 4) ?? 0);
+  /// Remise = brut × % arrondi demi vers le haut (même règle que le serveur) ; la taxe porte sur le net.
+  int get discountCents => discountPercent == null
+      ? 0
+      : taxCents(grossCents, parseScaled(discountPercent!, 4) ?? 0);
 
-  int get totalCents => grossCents + taxCentsValue;
+  int get netCents => grossCents - discountCents;
+
+  int get taxCentsValue => taxCents(netCents, parseScaled(taxRate, 4) ?? 0);
+
+  int get totalCents => netCents + taxCentsValue;
 }

@@ -80,6 +80,8 @@ class SalesRepository {
               'variantId': l.variantId,
               'quantity': l.quantity,
               if (l.wholesale) 'priceTier': 'wholesale',
+              if (l.discountPercent != null)
+                'discountPercent': l.discountPercent,
             },
         ],
         'payments': [
@@ -103,6 +105,29 @@ class SalesRepository {
   Future<Receipt> sale(String id) async {
     final j = await _api.send('GET', '/sales/$id');
     return Receipt.fromJson(j!);
+  }
+
+  /// Retour/remboursement (en ligne uniquement). [lines] : (identifiant de ligne, quantité).
+  Future<void> createReturn({
+    required String saleId,
+    required String idempotencyKey,
+    required String reason,
+    required String refundMethodId,
+    required List<({String saleLineId, String quantity})> lines,
+  }) async {
+    await _api.send(
+      'POST',
+      '/sales/$saleId/returns',
+      headers: {'Idempotency-Key': idempotencyKey},
+      body: {
+        'reason': reason,
+        'refundMethodId': refundMethodId,
+        'lines': [
+          for (final l in lines)
+            {'saleLineId': l.saleLineId, 'quantity': l.quantity},
+        ],
+      },
+    );
   }
 
   Future<void> voidSale(String id, String reason) async {

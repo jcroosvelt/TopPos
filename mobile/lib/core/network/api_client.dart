@@ -202,6 +202,16 @@ class ApiClient {
         return 'Ce client est désactivé.';
       case 'credit_sale_return_unsupported':
         return "Le retour sur une vente à crédit n'est pas encore pris en charge : annulez la vente.";
+      case 'return_exceeds_sold':
+        return 'La quantité retournée dépasse la quantité vendue (retours précédents inclus).';
+      case 'refund_exceeds_paid':
+        return 'Le remboursement dépasse le montant encaissé.';
+      case 'sale_voided':
+        return 'Cette vente est annulée.';
+      case 'discount_too_high':
+        return 'La remise dépasse le montant de la ligne.';
+      case 'permission_denied':
+        return "Vous n'avez pas le droit d'effectuer cette action.";
       case 'payment_exceeds_balance':
         return 'Le règlement dépasse le solde dû par le client.';
       case 'payment_exceeds_due':

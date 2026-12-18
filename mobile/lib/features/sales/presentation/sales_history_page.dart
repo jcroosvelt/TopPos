@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:printing/printing.dart';
 
 import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
+import '../../../core/format/amount.dart';
 import '../../catalog/presentation/products_page.dart';
+import '../domain/receipt_pdf.dart';
 import '../domain/sales_models.dart';
 import 'sales_providers.dart';
 
@@ -137,6 +140,7 @@ class ReceiptPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final receipt = ref.watch(receiptProvider(saleId));
     final canVoid = profileOf(ref)?.can('sales.cancel') ?? false;
+    final canRefund = profileOf(ref)?.can('sales.refund') ?? false;
     return AppShell(
       title: 'Reçu',
       showBack: true,
@@ -210,9 +214,22 @@ class ReceiptPage extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                FilledButton.icon(
+                  onPressed: () => _print(context, r),
+                  icon: const Icon(Icons.print_outlined),
+                  label: const Text('Imprimer le reçu'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (canRefund && !r.isVoided && !r.isLocal && !r.hasCredit)
+                  OutlinedButton.icon(
+                    onPressed: () => _return(context, ref, r),
+                    icon: const Icon(Icons.assignment_return_outlined),
+                    label: const Text('Retour / remboursement'),
+                  ),
+                const SizedBox(height: AppSpacing.sm),
                 if (canVoid && !r.isVoided && !r.hasReturns && !r.isLocal)
                   OutlinedButton.icon(
-                    onPressed: () => _void(context, ref),
+                    onPressed: () => _void(context, ref, r.id),
                     icon: const Icon(Icons.cancel_outlined),
                     label: const Text('Annuler la vente'),
                   ),
@@ -235,7 +252,136 @@ class ReceiptPage extends ConsumerWidget {
     ),
   );
 
-  Future<void> _void(BuildContext context, WidgetRef ref) async {
+  /// Retour partiel ou total : quantités par ligne, mode de remboursement, motif.
+  Future<void> _return(BuildContext context, WidgetRef ref, Receipt r) async {
+    final methods = await ref.read(paymentMethodsProvider.future);
+    if (!context.mounted) return;
+    final qty = {
+      for (final l in r.lines)
+        if (l.id != null) l.id!: TextEditingController(),
+    };
+    final reason = TextEditingController();
+    var methodId = methods.first.id;
+    final key = newIdempotencyKey();
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Retour / remboursement'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final l in r.lines)
+                    if (l.id != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: TextField(
+                          controller: qty[l.id!],
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: '${l.name} (vendu : ${l.quantity})',
+                            hintText: 'Quantité retournée',
+                          ),
+                        ),
+                      ),
+                  DropdownButtonFormField<String>(
+                    initialValue: methodId,
+                    decoration: const InputDecoration(
+                      labelText: 'Remboursé par',
+                    ),
+                    items: [
+                      for (final m in methods)
+                        DropdownMenuItem(value: m.id, child: Text(m.name)),
+                    ],
+                    onChanged: (v) => setState(() => methodId = v ?? methodId),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    controller: reason,
+                    decoration: const InputDecoration(
+                      labelText: 'Motif (obligatoire)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Retour'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Rembourser'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (done != true || !context.mounted) return;
+    final lines = [
+      for (final e in qty.entries)
+        if (e.value.text.trim().isNotEmpty &&
+            parseInput(e.value.text, maxDecimals: 3) != null)
+          (
+            saleLineId: e.key,
+            quantity: parseInput(e.value.text, maxDecimals: 3)!,
+          ),
+    ];
+    final messenger = ScaffoldMessenger.of(context);
+    if (lines.isEmpty || reason.text.trim().length < 3) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Indiquez une quantité et un motif (3 caractères).'),
+        ),
+      );
+      return;
+    }
+    try {
+      await ref
+          .read(salesRepositoryProvider)
+          .createReturn(
+            saleId: r.id, // identifiant serveur du reçu (la route peut porter un identifiant local)
+            idempotencyKey: key,
+            reason: reason.text.trim(),
+            refundMethodId: methodId,
+            lines: lines,
+          );
+      ref.invalidate(receiptProvider(saleId));
+      ref.invalidate(salesHistoryProvider);
+      ref.invalidate(cashReportProvider);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Retour enregistré.')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
+    }
+  }
+
+  /// Ouvre la boîte d'impression du système (ou l'enregistrement PDF sur le Web).
+  /// Le ticket est produit localement : aucune connexion n'est nécessaire.
+  Future<void> _print(BuildContext context, Receipt r) async {
+    try {
+      await Printing.layoutPdf(
+        name: 'Reçu ${r.number}',
+        onLayout: (_) => buildReceiptPdf(r),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Impression impossible sur cet appareil.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _void(BuildContext context, WidgetRef ref, String realId) async {
     final reason = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -261,7 +407,7 @@ class ReceiptPage extends ConsumerWidget {
     try {
       await ref
           .read(salesRepositoryProvider)
-          .voidSale(saleId, reason.text.trim());
+          .voidSale(realId, reason.text.trim());
       ref.invalidate(receiptProvider(saleId));
       ref.invalidate(salesHistoryProvider);
       ref.invalidate(cashReportProvider);

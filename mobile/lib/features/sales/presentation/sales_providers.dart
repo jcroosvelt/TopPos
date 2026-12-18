@@ -150,8 +150,9 @@ class CartState {
   final String? idempotencyKey;
 
   int get subtotalCents => lines.fold(0, (a, l) => a + l.grossCents);
+  int get discountCentsTotal => lines.fold(0, (a, l) => a + l.discountCents);
   int get taxCentsTotal => lines.fold(0, (a, l) => a + l.taxCentsValue);
-  int get totalCents => subtotalCents + taxCentsTotal;
+  int get totalCents => subtotalCents - discountCentsTotal + taxCentsTotal;
   bool get isEmpty => lines.isEmpty;
 }
 
@@ -191,6 +192,12 @@ class CartNotifier extends Notifier<CartState> {
   void toggleWholesale(String variantId) => _set([
     for (final l in state.lines)
       if (l.variantId == variantId) l.copyWith(wholesale: !l.wholesale) else l,
+  ]);
+
+  /// Remise en pourcentage sur une ligne (null ou 0 = retirer la remise).
+  void setDiscount(String variantId, String? percent) => _set([
+    for (final l in state.lines)
+      if (l.variantId == variantId) l.withDiscount(percent) else l,
   ]);
 
   void remove(String variantId) => _set([

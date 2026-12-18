@@ -37,6 +37,7 @@ Map<String, dynamic> receiptJson() => {
   'returns': [],
   'lines': [
     {
+      'id': 'l1',
       'productName': 'Savon',
       'variantName': null,
       'quantity': '1.000',
@@ -104,6 +105,8 @@ FakeApi api({
       ]);
     }
     if (path.endsWith('/sales/s1')) return jsonResponse(200, receiptJson());
+    if (path.endsWith('/sales/s1/returns'))
+      return jsonResponse(201, {'id': 'r1'});
     if (path.endsWith('/sales')) return jsonResponse(200, {'items': []});
     return jsonResponse(404, errorJson(404, 'not_found'));
   });
@@ -237,6 +240,47 @@ void main() {
         find.textContaining('En attente de synchronisation'),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'retour : quantités par ligne, motif, clé d\'idempotence, appel unique',
+    (tester) async {
+      tall(tester);
+      final fake = api(extraPermissions: ['sales.refund']);
+      await tester.pumpWidget(app(fake));
+      await tester.pumpAndSettle();
+      await addSavonAndPay(tester);
+      await tester.tap(find.text('Valider la vente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Imprimer le reçu'), findsOneWidget);
+      await tester.tap(find.text('Retour / remboursement'));
+      await tester.pumpAndSettle();
+      // Sans quantité ni motif : aucun appel réseau.
+      await tester.tap(find.text('Rembourser'));
+      await tester.pumpAndSettle();
+      expect(fake.count('POST', '/sales/s1/returns'), 0);
+      await tester.tap(find.text('Retour / remboursement'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '1');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Motif (obligatoire)'),
+        'défaut',
+      );
+      await tester.tap(find.text('Rembourser'));
+      await tester.pumpAndSettle();
+      expect(fake.count('POST', '/sales/s1/returns'), 1);
+      final req = fake.requests.firstWhere(
+        (r) => r.url.path.endsWith('/sales/s1/returns'),
+      );
+      expect(
+        req.headers['Idempotency-Key'],
+        matches(RegExp(r'^[A-Za-z0-9._:-]{8,128}$')),
+      );
+      expect(req.body, contains('"saleLineId":"l1"'));
+      expect(req.body, contains('"quantity":"1"'));
+      expect(req.body, isNot(contains('tenant')));
+      expect(req.url.path, isNot(contains('local-'))); // identifiant serveur
     },
   );
 

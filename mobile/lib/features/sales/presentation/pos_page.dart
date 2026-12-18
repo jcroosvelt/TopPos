@@ -549,7 +549,11 @@ class CartPanel extends ConsumerWidget {
                     itemCount: cart.lines.length,
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: AppSpacing.md),
-                    itemBuilder: (_, i) => _CartTile(line: cart.lines[i]),
+                    itemBuilder: (_, i) => _CartTile(
+                      line: cart.lines[i],
+                      canDiscount:
+                          profileOf(ref)?.can('sales.discount') ?? false,
+                    ),
                   ),
           ),
           Container(
@@ -562,6 +566,8 @@ class CartPanel extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _sum('Sous-total', formatCents(cart.subtotalCents)),
+                if (cart.discountCentsTotal > 0)
+                  _sum('Remises', '-${formatCents(cart.discountCentsTotal)}'),
                 _sum('Taxes (estimation)', formatCents(cart.taxCentsTotal)),
                 const Divider(),
                 _sum(
@@ -619,9 +625,44 @@ class CartPanel extends ConsumerWidget {
 }
 
 class _CartTile extends ConsumerWidget {
-  const _CartTile({required this.line});
+  const _CartTile({required this.line, this.canDiscount = false});
 
   final CartLine line;
+
+  /// Droit `sales.discount` : sans lui, le bouton n'est pas proposé (le serveur refuse de toute façon).
+  final bool canDiscount;
+
+  Future<void> _askDiscount(BuildContext context, CartNotifier notifier) async {
+    final c = TextEditingController(text: line.discountPercent ?? '');
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remise sur la ligne (%)'),
+        content: TextField(
+          controller: c,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Pourcentage (0 à 100)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final v = parseInput(c.text.isEmpty ? '0' : c.text);
+              final n = v == null ? null : parseScaled(v, 4);
+              if (n == null || n > 1000000) return;
+              Navigator.pop(ctx, n == 0 ? '' : v);
+            },
+            child: const Text('Appliquer'),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+    notifier.setDiscount(line.variantId, result.isEmpty ? null : result);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -639,7 +680,8 @@ class _CartTile extends ConsumerWidget {
               ),
               Text(
                 '${line.effectivePrice} × ${line.quantity}'
-                '${line.wholesale ? ' (gros)' : ''}',
+                '${line.wholesale ? ' (gros)' : ''}'
+                '${line.discountPercent != null ? ' · remise ${line.discountPercent} %' : ''}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               Row(
@@ -653,6 +695,13 @@ class _CartTile extends ConsumerWidget {
                     ),
                   ),
                   _stepBtn(Icons.add, 'Plus', () => _step(notifier, 1000)),
+                  if (canDiscount)
+                    IconButton(
+                      tooltip: 'Remise',
+                      isSelected: line.discountPercent != null,
+                      icon: const Icon(Icons.percent),
+                      onPressed: () => _askDiscount(context, notifier),
+                    ),
                   if (line.wholesalePrice != null)
                     IconButton(
                       tooltip: 'Prix de gros',
