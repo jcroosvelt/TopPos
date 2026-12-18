@@ -30,6 +30,16 @@ class Branch {
   final String name;
 }
 
+class Category {
+  const Category({required this.id, required this.name});
+
+  factory Category.fromJson(Map<String, dynamic> j) =>
+      Category(id: j['id'] as String, name: j['name'] as String);
+
+  final String id;
+  final String name;
+}
+
 class Variant {
   const Variant({
     required this.id,
@@ -78,6 +88,7 @@ class Product {
     required this.isActive,
     required this.variants,
     this.taxRate = '0',
+    this.categoryId,
   });
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -87,6 +98,7 @@ class Product {
     trackStock: j['trackStock'] as bool,
     isActive: j['isActive'] as bool,
     taxRate: (j['taxRate'] as String?) ?? '0',
+    categoryId: j['categoryId'] as String?,
     variants: [
       for (final v in j['variants'] as List<dynamic>)
         Variant.fromJson(v as Map<String, dynamic>),
@@ -100,6 +112,7 @@ class Product {
   final bool isActive;
   final List<Variant> variants;
   final String taxRate;
+  final String? categoryId;
 }
 
 class StockBalance {

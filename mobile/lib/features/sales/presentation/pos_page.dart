@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/brand_colors.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
@@ -12,7 +14,43 @@ import '../domain/money.dart';
 import '../domain/sales_models.dart';
 import 'sales_providers.dart';
 
-/// Écran de caisse : recherche ou scan, panier, encaissement.
+class _PosQuery extends Notifier<String> {
+  @override
+  String build() => '';
+  void set(String v) => state = v;
+}
+
+class _PosCategory extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? v) => state = v;
+}
+
+final _posQueryProvider = NotifierProvider<_PosQuery, String>(_PosQuery.new);
+final _posCategoryProvider = NotifierProvider<_PosCategory, String?>(
+  _PosCategory.new,
+);
+
+final _posCategoriesProvider = FutureProvider.autoDispose<List<Category>>(
+  (ref) => ref.watch(catalogRepositoryProvider).categories(),
+);
+
+final _posProductsProvider = FutureProvider.autoDispose<List<Product>>((
+  ref,
+) async {
+  final list = await ref
+      .watch(catalogRepositoryProvider)
+      .products(
+        query: ref.watch(_posQueryProvider),
+        categoryId: ref.watch(_posCategoryProvider),
+      );
+  return [
+    for (final p in list)
+      if (p.isActive) p,
+  ];
+});
+
+/// Écran de caisse : catalogue en grille, panier « commande en cours », encaissement.
 class PosPage extends ConsumerStatefulWidget {
   const PosPage({super.key});
 
@@ -22,137 +60,74 @@ class PosPage extends ConsumerStatefulWidget {
 
 class _PosPageState extends ConsumerState<PosPage> {
   final _search = TextEditingController();
-  List<Product> _results = const [];
-  String? _error;
-  bool _searching = false;
+  Timer? _debounce;
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _search.dispose();
     super.dispose();
   }
 
-  Future<void> _find(String query) async {
-    final q = query.trim();
-    if (q.isEmpty) {
-      setState(() => _results = const []);
-      return;
-    }
-    setState(() {
-      _searching = true;
-      _error = null;
-    });
+  void _onChanged(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(
+      const Duration(milliseconds: 300),
+      () => ref.read(_posQueryProvider.notifier).set(v.trim()),
+    );
+  }
+
+  /// Entrée / scan : un article exact est ajouté directement.
+  Future<void> _submit(String v) async {
+    _debounce?.cancel();
+    final q = v.trim();
+    ref.read(_posQueryProvider.notifier).set(q);
+    if (q.isEmpty) return;
     try {
-      final found = await ref
-          .read(catalogRepositoryProvider)
-          .products(query: q);
-      final active = [
-        for (final p in found)
-          if (p.isActive) p,
-      ];
+      final found = await ref.read(_posProductsProvider.future);
       if (!mounted) return;
-      // Un seul article exact (scan) : ajout direct.
-      if (active.length == 1 && active.first.variants.length == 1) {
+      if (found.length == 1 && found.first.variants.length == 1) {
         ref
             .read(cartProvider.notifier)
-            .add(active.first, active.first.variants.first);
+            .add(found.first, found.first.variants.first);
         _search.clear();
-        setState(() => _results = const []);
-      } else {
-        setState(() => _results = active);
+        ref.read(_posQueryProvider.notifier).set('');
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = errorText(e));
-    } finally {
-      if (mounted) setState(() => _searching = false);
+    } catch (_) {
+      // l'erreur est affichée par la grille
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(currentSessionProvider);
-    final cart = ref.watch(cartProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Vente')),
-      body: session.when(
+    final wide = isWide(context);
+    return AppShell(
+      title: 'Vente',
+      showBack: true,
+      child: session.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text(errorText(e))),
         data: (s) {
-          if (s == null) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Ouvrez votre caisse pour vendre.'),
-                  const SizedBox(height: AppSpacing.md),
-                  FilledButton(
-                    onPressed: () => context.push('/cash'),
-                    child: const Text('Ouvrir la caisse'),
-                  ),
-                ],
-              ),
+          if (s == null) return const _NoSession();
+          final catalog = _Catalog(
+            search: _search,
+            onChanged: _onChanged,
+            onSubmit: _submit,
+          );
+          if (wide) {
+            return Row(
+              children: [
+                Expanded(child: catalog),
+                const VerticalDivider(width: 1),
+                const SizedBox(width: 400, child: CartPanel()),
+              ],
             );
           }
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    labelText: 'Nom, SKU ou code-barres',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _searching
-                        ? const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          )
-                        : null,
-                  ),
-                  onSubmitted: _find,
-                ),
-              ),
-              if (_error != null) Text(_error!),
-              if (_results.isNotEmpty)
-                SizedBox(
-                  height: 200,
-                  child: ListView(
-                    children: [
-                      for (final p in _results)
-                        for (final v in p.variants)
-                          ListTile(
-                            dense: true,
-                            title: Text(
-                              v.name == null ? p.name : '${p.name} — ${v.name}',
-                            ),
-                            subtitle: Text(
-                              '${v.sku} · ${v.promoPrice ?? v.salePrice}',
-                            ),
-                            trailing: const Icon(Icons.add_shopping_cart),
-                            onTap: () {
-                              ref.read(cartProvider.notifier).add(p, v);
-                              _search.clear();
-                              setState(() => _results = const []);
-                            },
-                          ),
-                    ],
-                  ),
-                ),
-              const Divider(height: 1),
-              Expanded(
-                child: cart.isEmpty
-                    ? const Center(child: Text('Panier vide'))
-                    : ListView(
-                        children: [
-                          for (final l in cart.lines) _CartTile(line: l),
-                        ],
-                      ),
-              ),
-              _Totals(cart: cart),
+              Expanded(child: catalog),
+              const _CartBar(),
             ],
           );
         },
@@ -161,120 +136,397 @@ class _PosPageState extends ConsumerState<PosPage> {
   }
 }
 
-class _CartTile extends ConsumerWidget {
-  const _CartTile({required this.line});
+class _NoSession extends StatelessWidget {
+  const _NoSession();
 
-  final CartLine line;
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_outline, size: 40, color: BrandColors.blue),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Aucune caisse ouverte',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              const Text('Ouvrez votre caisse pour commencer à vendre.'),
+              const SizedBox(height: AppSpacing.md),
+              FilledButton(
+                onPressed: () => context.push('/cash'),
+                child: const Text('Ouvrir la caisse'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Catalog extends ConsumerWidget {
+  const _Catalog({
+    required this.search,
+    required this.onChanged,
+    required this.onSubmit,
+  });
+
+  final TextEditingController search;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(cartProvider.notifier);
-    return ListTile(
-      title: Text(line.name),
-      subtitle: Text(
-        '${line.effectivePrice} × ${line.quantity}'
-        '${line.wholesale ? ' (gros)' : ''}',
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (line.wholesalePrice != null)
-            IconButton(
-              tooltip: 'Prix de gros',
-              isSelected: line.wholesale,
-              icon: const Icon(Icons.sell_outlined),
-              onPressed: () => notifier.toggleWholesale(line.variantId),
+    final products = ref.watch(_posProductsProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.md,
+            AppSpacing.md,
+            AppSpacing.sm,
+          ),
+          child: TextField(
+            controller: search,
+            textInputAction: TextInputAction.search,
+            onChanged: onChanged,
+            onSubmitted: onSubmit,
+            decoration: const InputDecoration(
+              hintText: 'Rechercher ou scanner un code-barres',
+              prefixIcon: Icon(Icons.search),
             ),
-          IconButton(
-            tooltip: 'Moins',
-            icon: const Icon(Icons.remove_circle_outline),
-            onPressed: () => _step(notifier, -1000),
           ),
-          Text(formatCents(line.totalCents)),
-          IconButton(
-            tooltip: 'Plus',
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: () => _step(notifier, 1000),
+        ),
+        const _CategoryChips(),
+        Expanded(
+          child: products.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(errorText(e)),
+                  const SizedBox(height: AppSpacing.sm),
+                  FilledButton(
+                    onPressed: () => ref.invalidate(_posProductsProvider),
+                    child: const Text('Réessayer'),
+                  ),
+                ],
+              ),
+            ),
+            data: (list) {
+              final tiles = [
+                for (final p in list)
+                  for (final v in p.variants) (p, v),
+              ];
+              if (tiles.isEmpty) {
+                return const Center(child: Text('Aucun article trouvé.'));
+              }
+              return GridView.builder(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 200,
+                  mainAxisExtent: 196,
+                  mainAxisSpacing: AppSpacing.md,
+                  crossAxisSpacing: AppSpacing.md,
+                ),
+                itemCount: tiles.length,
+                itemBuilder: (_, i) =>
+                    _ProductTile(product: tiles[i].$1, variant: tiles[i].$2),
+              );
+            },
           ),
-          IconButton(
-            tooltip: 'Retirer',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => notifier.remove(line.variantId),
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryChips extends ConsumerWidget {
+  const _CategoryChips();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cats = ref.watch(_posCategoriesProvider).asData?.value ?? const [];
+    if (cats.isEmpty) return const SizedBox.shrink();
+    final selected = ref.watch(_posCategoryProvider);
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        children: [
+          _chip(ref, 'Tout', null, selected == null),
+          for (final c in cats) _chip(ref, c.name, c.id, selected == c.id),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(WidgetRef ref, String label, String? id, bool on) => Padding(
+    padding: const EdgeInsets.only(right: AppSpacing.sm),
+    child: ChoiceChip(
+      label: Text(label),
+      selected: on,
+      showCheckmark: false,
+      selectedColor: BrandColors.blue,
+      labelStyle: TextStyle(color: on ? Colors.white : const Color(0xFF1F2937)),
+      onSelected: (_) => ref.read(_posCategoryProvider.notifier).set(id),
+    ),
+  );
+}
+
+const _tints = [
+  (Color(0xFFE6EDF8), Color(0xFF00347C)),
+  (Color(0xFFFFE9DC), Color(0xFF9A3A00)),
+  (Color(0xFFE3F4E8), Color(0xFF1B6A35)),
+  (Color(0xFFEDE7F8), Color(0xFF4B2E8A)),
+  (Color(0xFFDFF3F3), Color(0xFF0F6B6B)),
+  (Color(0xFFFFF3D6), Color(0xFF7A5200)),
+];
+
+class _ProductTile extends ConsumerWidget {
+  const _ProductTile({required this.product, required this.variant});
+
+  final Product product;
+  final Variant variant;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = variant.name == null || variant.name!.isEmpty
+        ? product.name
+        : '${product.name} — ${variant.name}';
+    final (bg, fg) = _tints[product.name.hashCode.abs() % _tints.length];
+    final price = variant.promoPrice ?? variant.salePrice;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => ref.read(cartProvider.notifier).add(product, variant),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFE3E7EE)),
+          ),
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 84,
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  name.characters.first.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(variant.sku, style: Theme.of(context).textTheme.bodySmall),
+              const Spacer(),
+              Row(
+                children: [
+                  Text(
+                    formatCents((parseScaled(price, 4) ?? 0) ~/ 100),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      color: BrandColors.blue,
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: BrandColors.blue,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(Icons.add, color: Colors.white, size: 20),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Barre de panier sur téléphone : ouvre la commande en cours.
+class _CartBar extends ConsumerWidget {
+  const _CartBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cart = ref.watch(cartProvider);
+    final count = cart.lines.length;
+    return Material(
+      elevation: 8,
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              showDragHandle: true,
+              builder: (_) => SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.85,
+                child: const CartPanel(inSheet: true),
+              ),
+            ),
+            icon: const Icon(Icons.shopping_cart_outlined),
+            label: Text(
+              count == 0
+                  ? 'Panier vide'
+                  : 'Panier ($count) · ${formatCents(cart.totalCents)}',
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// « Commande en cours » : lignes, résumé et bouton d'encaissement.
+class CartPanel extends ConsumerWidget {
+  const CartPanel({this.inSheet = false, super.key});
+
+  final bool inSheet;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cart = ref.watch(cartProvider);
+    final notifier = ref.read(cartProvider.notifier);
+    final canSell = profileOf(ref)?.can('sales.create') ?? false;
+    return Container(
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Text(
+                  'Commande en cours',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: cart.isEmpty ? null : notifier.clear,
+                  child: const Text('Vider'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: cart.isEmpty
+                ? const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.shopping_basket_outlined,
+                          size: 40,
+                          color: Color(0xFF9AA3B2),
+                        ),
+                        SizedBox(height: AppSpacing.sm),
+                        Text('Panier vide'),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    itemCount: cart.lines.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.md),
+                    itemBuilder: (_, i) => _CartTile(line: cart.lines[i]),
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF7F8FA),
+              border: Border(top: BorderSide(color: Color(0xFFE3E7EE))),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _sum('Sous-total', formatCents(cart.subtotalCents)),
+                _sum('Taxes (estimation)', formatCents(cart.taxCentsTotal)),
+                const Divider(),
+                _sum(
+                  'Total',
+                  formatCents(cart.totalCents),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton.icon(
+                  key: const Key('pay-button'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(54),
+                    backgroundColor: BrandColors.blue,
+                  ),
+                  onPressed: cart.isEmpty || !canSell
+                      ? null
+                      : () => _pay(context, ref),
+                  icon: const Icon(Icons.arrow_forward),
+                  iconAlignment: IconAlignment.end,
+                  label: Text('Encaisser ${formatCents(cart.totalCents)}'),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  void _step(CartNotifier n, int deltaMilli) {
-    final cur = parseScaled(line.quantity, 3) ?? 0;
-    final next = cur + deltaMilli;
-    if (next <= 0) {
-      n.remove(line.variantId);
-      return;
-    }
-    final whole = next ~/ 1000;
-    final frac = (next % 1000).toString().padLeft(3, '0');
-    n.setQuantity(line.variantId, frac == '000' ? '$whole' : '$whole.$frac');
-  }
-}
-
-class _Totals extends ConsumerWidget {
-  const _Totals({required this.cart});
-
-  final CartState cart;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final canSell = profileOf(ref)?.can('sales.create') ?? false;
-    return Material(
-      elevation: 4,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Taxes (estimation)'),
-                Text(formatCents(cart.taxCentsTotal)),
-              ],
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Total', style: Theme.of(context).textTheme.titleLarge),
-                Text(
-                  formatCents(cart.totalCents),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: cart.isEmpty
-                      ? null
-                      : () => ref.read(cartProvider.notifier).clear(),
-                  child: const Text('Vider'),
-                ),
-                const Spacer(),
-                FilledButton.icon(
-                  onPressed: cart.isEmpty || !canSell
-                      ? null
-                      : () => _pay(context, ref),
-                  icon: const Icon(Icons.payments_outlined),
-                  label: const Text('Encaisser'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _sum(String a, String b, {TextStyle? style}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(a, style: style),
+        Text(b, style: style),
+      ],
+    ),
+  );
 
   Future<void> _pay(BuildContext context, WidgetRef ref) async {
     final methods = await ref.read(paymentMethodsProvider.future);
@@ -287,7 +539,97 @@ class _Totals extends ConsumerWidget {
     if (receipt == null || !context.mounted) return;
     ref.read(cartProvider.notifier).clear();
     ref.invalidate(salesHistoryProvider);
+    if (inSheet) Navigator.pop(context);
     unawaited(context.push('/sales/${receipt.id}'));
+  }
+}
+
+class _CartTile extends ConsumerWidget {
+  const _CartTile({required this.line});
+
+  final CartLine line;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(cartProvider.notifier);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                line.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                '${line.effectivePrice} × ${line.quantity}'
+                '${line.wholesale ? ' (gros)' : ''}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              Row(
+                children: [
+                  _stepBtn(Icons.remove, 'Moins', () => _step(notifier, -1000)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      line.quantity,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  _stepBtn(Icons.add, 'Plus', () => _step(notifier, 1000)),
+                  if (line.wholesalePrice != null)
+                    IconButton(
+                      tooltip: 'Prix de gros',
+                      isSelected: line.wholesale,
+                      icon: const Icon(Icons.sell_outlined),
+                      onPressed: () => notifier.toggleWholesale(line.variantId),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              formatCents(line.totalCents),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            IconButton(
+              tooltip: 'Retirer',
+              icon: const Icon(Icons.delete_outline, color: BrandColors.error),
+              onPressed: () => notifier.remove(line.variantId),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _stepBtn(IconData icon, String tip, VoidCallback onTap) => SizedBox(
+    width: 40,
+    height: 40,
+    child: IconButton.outlined(
+      tooltip: tip,
+      iconSize: 18,
+      icon: Icon(icon),
+      onPressed: onTap,
+    ),
+  );
+
+  void _step(CartNotifier n, int deltaMilli) {
+    final cur = parseScaled(line.quantity, 3) ?? 0;
+    final next = cur + deltaMilli;
+    if (next <= 0) {
+      n.remove(line.variantId);
+      return;
+    }
+    final whole = next ~/ 1000;
+    final frac = (next % 1000).toString().padLeft(3, '0');
+    n.setQuantity(line.variantId, frac == '000' ? '$whole' : '$whole.$frac');
   }
 }
 

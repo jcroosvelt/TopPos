@@ -145,8 +145,8 @@ Future<void> addSavonAndPay(WidgetTester tester) async {
   await tester.enterText(find.byType(TextField).first, 'Savon');
   await tester.testTextInput.receiveAction(TextInputAction.search);
   await tester.pumpAndSettle();
-  expect(find.text('Savon'), findsOneWidget);
-  await tester.tap(find.text('Encaisser'));
+  expect(find.text('Savon'), findsNWidgets(2)); // tuile + ligne du panier
+  await tester.tap(find.byKey(const Key('pay-button')));
   await tester.pumpAndSettle();
 }
 
@@ -205,7 +205,13 @@ void main() {
     await tester.pumpWidget(app(fake));
     await tester.pumpAndSettle();
     await addSavonAndPay(tester);
-    expect(find.text('Encaisser 11.55'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Encaisser 11.55'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Valider la vente'));
     await tester.pumpAndSettle();
 

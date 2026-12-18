@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
@@ -45,9 +46,10 @@ class _CashPageState extends ConsumerState<CashPage> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(currentSessionProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Caisse')),
-      body: Center(
+    return AppShell(
+      title: 'Session de caisse',
+      showBack: true,
+      child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: session.when(

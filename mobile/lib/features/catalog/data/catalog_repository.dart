@@ -22,11 +22,23 @@ class CatalogRepository {
     ];
   }
 
-  Future<List<Product>> products({String query = ''}) async {
+  Future<List<Category>> categories() async {
+    final j = await _api.send('GET', '/categories');
+    return [
+      for (final c in j!['items'] as List<dynamic>)
+        Category.fromJson(c as Map<String, dynamic>),
+    ];
+  }
+
+  Future<List<Product>> products({
+    String query = '',
+    String? categoryId,
+  }) async {
     final q = query.trim().isEmpty
         ? ''
         : '&q=${Uri.encodeQueryComponent(query.trim())}';
-    final j = await _api.send('GET', '/products?pageSize=100$q');
+    final cat = categoryId == null ? '' : '&categoryId=$categoryId';
+    final j = await _api.send('GET', '/products?pageSize=100$q$cat');
     return [
       for (final p in j!['items'] as List<dynamic>)
         Product.fromJson(p as Map<String, dynamic>),

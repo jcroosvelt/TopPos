@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/brand_colors.dart';
 import '../../catalog/presentation/products_page.dart';
 import 'sales_providers.dart';
 
@@ -13,9 +15,10 @@ class SalesHistoryPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sales = ref.watch(salesHistoryProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ventes')),
-      body: sales.when(
+    return AppShell(
+      title: 'Ventes',
+      showBack: true,
+      child: sales.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: Column(
@@ -32,25 +35,79 @@ class SalesHistoryPage extends ConsumerWidget {
         ),
         data: (list) => list.isEmpty
             ? const Center(child: Text('Aucune vente.'))
-            : ListView(
-                children: [
-                  for (final s in list)
-                    ListTile(
-                      title: Text(s.number),
-                      subtitle: Text(
-                        s.createdAt.toLocal().toString().substring(0, 16),
-                      ),
-                      trailing: Text(
-                        s.isVoided ? 'Annulée · ${s.total}' : s.total,
-                        style: TextStyle(
-                          decoration: s.isVoided
-                              ? TextDecoration.lineThrough
-                              : null,
+            : Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    children: [
+                      Card(
+                        color: Colors.white,
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < list.length; i++) ...[
+                              if (i > 0) const Divider(height: 1),
+                              ListTile(
+                                minVerticalPadding: 14,
+                                leading: CircleAvatar(
+                                  backgroundColor: list[i].isVoided
+                                      ? const Color(0xFFFBE4E2)
+                                      : const Color(0xFFE3F4E8),
+                                  foregroundColor: list[i].isVoided
+                                      ? BrandColors.error
+                                      : BrandColors.success,
+                                  child: Icon(
+                                    list[i].isVoided
+                                        ? Icons.block
+                                        : Icons.check,
+                                  ),
+                                ),
+                                title: Text(
+                                  list[i].number,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  list[i].createdAt
+                                      .toLocal()
+                                      .toString()
+                                      .substring(0, 16),
+                                ),
+                                trailing: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      list[i].total,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        decoration: list[i].isVoided
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
+                                    ),
+                                    if (list[i].isVoided)
+                                      const Text(
+                                        'Annulée',
+                                        style: TextStyle(
+                                          color: BrandColors.error,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                onTap: () =>
+                                    context.push('/sales/${list[i].id}'),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      onTap: () => context.push('/sales/${s.id}'),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
       ),
     );
@@ -67,9 +124,10 @@ class ReceiptPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final receipt = ref.watch(receiptProvider(saleId));
     final canVoid = profileOf(ref)?.can('sales.cancel') ?? false;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Reçu')),
-      body: receipt.when(
+    return AppShell(
+      title: 'Reçu',
+      showBack: true,
+      child: receipt.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text(errorText(e))),
         data: (r) => Center(
@@ -78,49 +136,60 @@ class ReceiptPage extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
-                Text(
-                  r.businessName,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                Text(r.branchName, textAlign: TextAlign.center),
-                Text(
-                  '${r.number} · ${r.createdAt.toLocal().toString().substring(0, 16)}',
-                  textAlign: TextAlign.center,
-                ),
-                Text(
-                  'Caissier : ${r.cashierName}',
-                  textAlign: TextAlign.center,
-                ),
-                if (r.isVoided)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Text(
-                      'VENTE ANNULÉE — ${r.voidReason ?? ''}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                        fontWeight: FontWeight.bold,
-                      ),
+                Card(
+                  color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          r.businessName,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        Text(r.branchName, textAlign: TextAlign.center),
+                        Text(
+                          '${r.number} · ${r.createdAt.toLocal().toString().substring(0, 16)}',
+                          textAlign: TextAlign.center,
+                        ),
+                        Text(
+                          'Caissier : ${r.cashierName}',
+                          textAlign: TextAlign.center,
+                        ),
+                        if (r.isVoided)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.sm),
+                            child: Text(
+                              'VENTE ANNULÉE — ${r.voidReason ?? ''}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        const Divider(),
+                        for (final l in r.lines)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(l.name),
+                            subtitle: Text('${l.quantity} × ${l.unitPrice}'),
+                            trailing: Text(l.lineTotal),
+                          ),
+                        const Divider(),
+                        _line('Sous-total', r.subtotal),
+                        _line('Remises', r.discountTotal),
+                        _line('Taxes', r.taxTotal),
+                        _line('Total ${r.currency}', r.total, bold: true),
+                        const Divider(),
+                        for (final p in r.payments) _line(p.name, p.amount),
+                        _line('Monnaie rendue', r.changeGiven),
+                      ],
                     ),
                   ),
-                const Divider(),
-                for (final l in r.lines)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l.name),
-                    subtitle: Text('${l.quantity} × ${l.unitPrice}'),
-                    trailing: Text(l.lineTotal),
-                  ),
-                const Divider(),
-                _line('Sous-total', r.subtotal),
-                _line('Remises', r.discountTotal),
-                _line('Taxes', r.taxTotal),
-                _line('Total ${r.currency}', r.total, bold: true),
-                const Divider(),
-                for (final p in r.payments) _line(p.name, p.amount),
-                _line('Monnaie rendue', r.changeGiven),
+                ),
                 const SizedBox(height: AppSpacing.md),
                 if (canVoid && !r.isVoided && !r.hasReturns)
                   OutlinedButton.icon(
