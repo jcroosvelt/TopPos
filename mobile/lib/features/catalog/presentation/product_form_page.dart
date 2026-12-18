@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_providers.dart';
@@ -73,9 +74,10 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   @override
   Widget build(BuildContext context) {
     final units = ref.watch(unitsProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Nouveau produit')),
-      body: Form(
+    return AppShell(
+      title: 'Nouveau produit',
+      showBack: true,
+      child: Form(
         key: _form,
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),

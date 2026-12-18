@@ -234,7 +234,7 @@ void main() {
         await tester.tap(find.text('Se connecter'));
         await tester.pumpAndSettle();
         expect(find.text('Jean Caissier'), findsOneWidget);
-        expect(find.text('sales.view'), findsOneWidget);
+        expect(find.text('Rôle : cashier'), findsOneWidget);
       },
     );
 

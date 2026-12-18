@@ -62,7 +62,13 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
     final profile = auth is Authenticated ? auth.profile : null;
-    final location = GoRouterState.of(context).matchedLocation;
+    final location =
+        GoRouter.maybeOf(context)
+            ?.routerDelegate
+            .currentConfiguration
+            .uri
+            .path ??
+        '';
     final nav = _Nav(profile: profile, location: location);
 
     if (isWide(context)) {

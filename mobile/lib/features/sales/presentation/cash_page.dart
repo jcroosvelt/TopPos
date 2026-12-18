@@ -81,7 +81,9 @@ class _CashPageState extends ConsumerState<CashPage> {
     final profile = profileOf(ref);
     final fixed = profile?.branchId;
     final branches = ref.watch(branchesProvider);
-    final branchId = fixed ?? _branchId;
+    final all = branches.asData?.value;
+    final auto = all != null && all.length == 1 ? all.first.id : null;
+    final branchId = fixed ?? _branchId ?? auto;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -95,7 +97,7 @@ class _CashPageState extends ConsumerState<CashPage> {
             loading: () => const LinearProgressIndicator(),
             error: (e, _) => Text(errorText(e)),
             data: (list) => DropdownButtonFormField<String>(
-              initialValue: _branchId,
+              initialValue: _branchId ?? auto,
               decoration: const InputDecoration(labelText: 'Succursale'),
               items: [
                 for (final b in list)

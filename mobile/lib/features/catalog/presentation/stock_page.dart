@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/brand_colors.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_providers.dart';
 import 'products_page.dart';
@@ -22,53 +24,65 @@ class _StockPageState extends ConsumerState<StockPage> {
     final profile = profileOf(ref);
     final branches = ref.watch(branchesProvider);
     final fixed = profile?.branchId;
-    final branchId = fixed ?? _branchId;
+    final all = branches.asData?.value;
+    final auto = all != null && all.length == 1 ? all.first.id : null;
+    final branchId = fixed ?? _branchId ?? auto;
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Stock'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Soldes'),
-              Tab(text: 'Alertes'),
-            ],
+    return AppShell(
+      title: 'Stock',
+      child: DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            toolbarHeight: 0,
+            backgroundColor: Colors.white,
+            bottom: const TabBar(
+              labelColor: BrandColors.blue,
+              indicatorColor: BrandColors.blue,
+              tabs: [
+                Tab(text: 'Soldes'),
+                Tab(text: 'Alertes'),
+              ],
+            ),
           ),
-        ),
-        body: Column(
-          children: [
-            if (fixed == null)
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: branches.when(
-                  loading: () => const LinearProgressIndicator(),
-                  error: (e, _) => Text(errorText(e)),
-                  data: (list) => DropdownButtonFormField<String>(
-                    initialValue: _branchId,
-                    decoration: const InputDecoration(labelText: 'Succursale'),
-                    items: [
-                      for (final b in list)
-                        DropdownMenuItem(value: b.id, child: Text(b.name)),
-                    ],
-                    onChanged: (v) => setState(() => _branchId = v),
+          body: Column(
+            children: [
+              if (fixed == null)
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: branches.when(
+                    loading: () => const LinearProgressIndicator(),
+                    error: (e, _) => Text(errorText(e)),
+                    data: (list) => DropdownButtonFormField<String>(
+                      initialValue: _branchId ?? auto,
+                      decoration: const InputDecoration(
+                        labelText: 'Succursale',
+                      ),
+                      items: [
+                        for (final b in list)
+                          DropdownMenuItem(value: b.id, child: Text(b.name)),
+                      ],
+                      onChanged: (v) => setState(() => _branchId = v),
+                    ),
                   ),
                 ),
+              Expanded(
+                child: branchId == null
+                    ? const Center(child: Text('Choisissez une succursale.'))
+                    : TabBarView(
+                        children: [
+                          _Balances(
+                            branchId: branchId,
+                            canAdjust:
+                                profile?.can('inventory.adjust') ?? false,
+                          ),
+                          _Alerts(branchId: branchId),
+                        ],
+                      ),
               ),
-            Expanded(
-              child: branchId == null
-                  ? const Center(child: Text('Choisissez une succursale.'))
-                  : TabBarView(
-                      children: [
-                        _Balances(
-                          branchId: branchId,
-                          canAdjust: profile?.can('inventory.adjust') ?? false,
-                        ),
-                        _Alerts(branchId: branchId),
-                      ],
-                    ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -7,7 +7,7 @@
   (remises, prix de gros, taxes, multi-paiements, monnaie), idempotence, numérotation atomique, annulation,
   retours partiels. Permission `sales.discount` (22 permissions). Migration `20261221000000_cash_and_sales`
   (+ retour arrière). Voir ADR-006.
-- **Refonte visuelle (écrans de vente)** : cadre commun `AppShell` (barre latérale sur grand écran, tiroir sur téléphone), catalogue en grille avec catégories, panneau « Commande en cours », thème (champs, boutons, puces) harmonisé. Produits, Stock et Accueil gardent encore l'ancien cadre.
+- **Refonte visuelle (écrans de vente)** : cadre commun `AppShell` (barre latérale sur grand écran, tiroir sur téléphone), catalogue en grille avec catégories, panneau « Commande en cours », thème (champs, boutons, puces) harmonisé. Accueil (tuiles d'accès), Produits, Stock et Nouveau produit utilisent le même cadre ; la succursale unique est présélectionnée.
 - **Flutter** : session de caisse (ouverture, rapport, mouvements, clôture avec écart), écran de vente (recherche / code-barres, panier, prix de gros, total estimé en arithmétique entière, paiements multiples, monnaie), clé d'idempotence stable entre essais, reçu, historique, annulation (`sales.cancel`). Messages d'erreur français pour les nouveaux codes.
 
 ### Non réalisé / reporté

@@ -2,11 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../auth/presentation/brand_logo.dart';
 import '../domain/api_health.dart';
 import 'system_status_providers.dart';
 
@@ -21,71 +21,119 @@ class HomePage extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final profile = auth is Authenticated ? auth.profile : null;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('TopPos'),
-        actions: [
-          if (profile != null)
-            IconButton(
-              tooltip: 'Se déconnecter',
-              icon: const Icon(Icons.logout),
-              onPressed: () =>
-                  ref.read(authControllerProvider.notifier).logout(),
-            ),
-        ],
-      ),
-      body: Center(
+    final tiles = <_Tile>[
+      if (profile?.can('sales.create') ?? false)
+        const _Tile(
+          'Vente (caisse)',
+          'Encaisser des clients',
+          Icons.point_of_sale,
+          '/pos',
+        ),
+      if (profile?.can('cash.manage') ?? false)
+        const _Tile(
+          'Session de caisse',
+          'Ouvrir, contrôler, clôturer',
+          Icons.account_balance_wallet_outlined,
+          '/cash',
+        ),
+      if (profile?.can('sales.view') ?? false)
+        const _Tile(
+          'Historique des ventes',
+          'Reçus et annulations',
+          Icons.receipt_long_outlined,
+          '/sales',
+        ),
+      if (profile?.can('products.view') ?? false)
+        const _Tile(
+          'Produits',
+          'Catalogue et prix',
+          Icons.inventory_2_outlined,
+          '/products',
+        ),
+      if (profile?.can('inventory.view') ?? false)
+        const _Tile(
+          'Stock',
+          'Soldes, alertes, mouvements',
+          Icons.warehouse_outlined,
+          '/stock',
+        ),
+    ];
+
+    return AppShell(
+      title: 'TopPos',
+      child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
-              const Center(child: BrandLogo(height: 72)),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Point de vente et gestion commerciale',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: AppSpacing.lg),
               if (profile != null) ...[
                 _ProfileCard(profile: profile),
-                const SizedBox(height: AppSpacing.md),
-                if (profile.can('sales.create'))
-                  ListTile(
-                    leading: const Icon(Icons.point_of_sale),
-                    title: const Text('Vente (caisse)'),
-                    onTap: () => context.push('/pos'),
-                  ),
-                if (profile.can('cash.manage'))
-                  ListTile(
-                    leading: const Icon(Icons.account_balance_wallet_outlined),
-                    title: const Text('Session de caisse'),
-                    onTap: () => context.push('/cash'),
-                  ),
-                if (profile.can('sales.view'))
-                  ListTile(
-                    leading: const Icon(Icons.receipt_long_outlined),
-                    title: const Text('Historique des ventes'),
-                    onTap: () => context.push('/sales'),
-                  ),
-                if (profile.can('products.view'))
-                  ListTile(
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: const Text('Produits'),
-                    onTap: () => context.push('/products'),
-                  ),
-                if (profile.can('inventory.view'))
-                  ListTile(
-                    leading: const Icon(Icons.warehouse_outlined),
-                    title: const Text('Stock'),
-                    onTap: () => context.push('/stock'),
-                  ),
+                const SizedBox(height: AppSpacing.lg),
               ],
+              if (tiles.isNotEmpty)
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.md,
+                  children: [for (final t in tiles) _TileCard(tile: t)],
+                ),
+              const SizedBox(height: AppSpacing.lg),
               _ApiStatusCard(
                 health: health,
                 onRetry: () => ref.invalidate(apiHealthProvider),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tile {
+  const _Tile(this.title, this.subtitle, this.icon, this.route);
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String route;
+}
+
+class _TileCard extends StatelessWidget {
+  const _TileCard({required this.tile});
+
+  final _Tile tile;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 232,
+      child: Card(
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push(tile.route),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  backgroundColor: const Color(0xFFE6EDF8),
+                  foregroundColor: BrandColors.blue,
+                  child: Icon(tile.icon),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  tile.title,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  tile.subtitle,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -177,7 +225,6 @@ class _ProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final perms = profile.permissions.toList()..sort();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -190,13 +237,6 @@ class _ProfileCard extends StatelessWidget {
             ),
             Text(profile.email),
             Text('Rôle : ${profile.roleCode}'),
-            const SizedBox(height: AppSpacing.sm),
-            Text('${perms.length} permission(s)'),
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.xs,
-              children: [for (final p in perms) Chip(label: Text(p))],
-            ),
           ],
         ),
       ),

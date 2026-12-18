@@ -128,7 +128,7 @@ void main() {
     final fake = api();
     await tester.pumpWidget(app(fake));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Produits'));
+    await tester.tap(find.text('Produits').first);
     await tester.pumpAndSettle();
     expect(find.text('Savon'), findsOneWidget);
     expect(find.text('10.5000'), findsOneWidget);
@@ -171,9 +171,9 @@ void main() {
     tall(tester);
     await tester.pumpWidget(app(api(permissions: ['products.view'])));
     await tester.pumpAndSettle();
-    expect(find.text('Produits'), findsOneWidget);
+    expect(find.text('Produits'), findsNWidgets(2)); // menu latéral + tuile
     expect(find.text('Stock'), findsNothing);
-    await tester.tap(find.text('Produits'));
+    await tester.tap(find.text('Produits').first);
     await tester.pumpAndSettle();
     expect(find.text('Nouveau produit'), findsNothing);
   });
@@ -183,7 +183,7 @@ void main() {
     final fake = api();
     await tester.pumpWidget(app(fake));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Stock'));
+    await tester.tap(find.text('Stock').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
