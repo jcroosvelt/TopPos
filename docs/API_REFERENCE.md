@@ -34,9 +34,9 @@ Codes d'erreur métier : `invalid_credentials`, `account_locked` (429), `device_
 `privilege_escalation`, `role_immutable`, `role_in_use`, `role_exists`, `email_taken`,
 `branch_code_taken`, `version_conflict`.
 
-## Permissions (catalogue, 22)
+## Permissions (catalogue, 24)
 `sales.view/create/refund/cancel`, `products.view/create/edit/edit_price`, `inventory.view/adjust`,
-`purchases.manage`, `expenses.manage`, `customers.manage`, `cash.manage`, `reports.view`,
+`purchases.manage`, `expenses.manage`, `customers.manage`, `customers.view`, `sales.credit`, `cash.manage`, `reports.view`,
 `users.manage`, `roles.manage`, `branches.manage`, `devices.manage`, `settings.manage`, `audit.view`.
 Rôles système créés par entreprise : owner, admin, manager, cashier, storekeeper, accountant, waiter
 (définis dans `backend/src/access/catalog.ts`, identiques à la migration — vérifié par test).
@@ -100,3 +100,25 @@ Détail : `docs/SYNC_PROTOCOL.md`. Permission `sales.create` pour les deux route
 
 Codes : `device_required` (400, jeton sans appareil), `invalid_payload`, `operation_too_old`, `operation_owned_by_other_device`
 (dans les résultats), `branch_forbidden` (403). Le reçu d'une vente synchronisée expose `occurredAt` (instant réel de la vente).
+
+## Clients, achats, dépenses, trésorerie (Phase 5)
+Détail et décisions : ADR-008. Montants en **chaînes décimales** ; `Idempotency-Key` obligatoire sur toutes les écritures d'argent
+(201 à la création, 200 au rejeu, 422 `idempotency_conflict` si le contenu diffère).
+
+| Route | Permission | Rôle |
+| --- | --- | --- |
+| `GET/POST /customers`, `GET/PATCH /customers/:id` | `customers.view` / `customers.manage` | clients, `creditLimit`, `balance` (dû), `availableCredit`, version optimiste |
+| `GET /customers/:id/ledger` | `customers.view` | journal (`sale_credit`, `payment`, `void_credit`, `adjustment`) et solde |
+| `POST /customers/:id/payments` | `customers.view` (+ `cash.manage` pour les espèces) | règlement ≤ solde dû ; espèces → caisse ouverte, autre moyen → `accountId` |
+| `POST /sales` (+ `customerId`, `onCredit`) | `sales.create` (+ `sales.credit`) | paiement partiel ou nul si `onCredit` ; reste → créance ; reçu : `creditAmount`, `customer` |
+| `GET/POST /finance/accounts`, `PATCH …/:id` | `reports.view` / `expenses.manage` | comptes de trésorerie, solde = ouverture + mouvements |
+| `GET/POST /expense-categories`, `PATCH …/:id` | `expenses.manage` | catégories |
+| `GET/POST /expenses`, `POST /expenses/:id/void` | `expenses.manage` | dépenses (débit d'un compte), annulation unique |
+| `GET/POST /purchases`, `GET /purchases/:id` | `purchases.manage` | achat : lignes, stock, dette, paiements à la réception, `updateCostPrice` |
+| `POST /purchases/:id/payments` | `purchases.manage` | règlement du reste dû (≤ reste) |
+| `GET /supplier-balances`, `GET /suppliers/:id/ledger` | `purchases.manage` | dettes fournisseurs |
+| `GET /finance/summary?from&to&branchId` | `reports.view` | synthèse de gestion (voir ADR-008 §8) |
+
+Codes : `customer_required`, `credit_not_allowed`, `credit_limit_exceeded`, `customer_inactive`, `credit_sale_return_unsupported`,
+`payment_exceeds_balance`, `payment_exceeds_due`, `payment_exceeds_total`, `nothing_due`, `account_required`, `account_inactive`,
+`account_currency_mismatch`, `account_name_taken`, `category_name_taken`, `expense_already_voided`, `duplicate_item`, `payment_required`.

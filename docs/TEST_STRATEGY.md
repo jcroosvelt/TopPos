@@ -39,3 +39,13 @@ annulation, retours partiels sans dérive d'arrondi, isolation entre entreprises
 | Restauration de sauvegarde | `offline_test.dart` (recul de `serverTime` → rechargement). **La restauration serveur elle-même n'est pas testée** (Phase 9) |
 
 Non couvert : appareil Android réel, coupure réseau réelle, base Neon réelle, endurance (milliers d'opérations), chiffrement local.
+
+## Phase 5 — clients, crédit, achats, finances
+Backend `test/db/api-phase5.db-spec.ts` (19 tests, PostgreSQL réel) : permissions par route et grants des rôles existants ; clients
+(version, recherche, isolation entre entreprises) ; vente à crédit (limite, droit `sales.credit`, 100 % crédit, rejeu, **concurrence 6
+ventes → 3 acceptées**, annulation contre-passée, retour refusé, journal en ajout seul) ; règlements (espèces en caisse, caisse
+fermée, compte, idempotence, bornes) ; comptes et dépenses (annulation unique, immuabilité) ; achats (stock, dette, paiements,
+**règlements simultanés**, rejeu, conflit d'idempotence) ; RLS forcée sur les 10 tables ; synthèse chiffrée sur un tenant isolé.
+Flutter `test/features/phase5` + `sales_test.dart` : formatage des montants, modèles, vente à crédit hors ligne (reçu et opération
+avec `customerId`/`onCredit`), parcours clients/règlement avec clé d'idempotence, finances, menu selon les droits, POS (option
+absente sans `sales.credit`, client obligatoire, envoi).

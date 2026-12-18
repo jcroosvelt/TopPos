@@ -1,5 +1,28 @@
 # Changelog
 
+## [Phase 5] — 2026-12-18 — Clients, crédit, achats, dépenses, trésorerie
+
+### Ajouté
+- **Backend** : clients (limite de crédit, solde, journal), **vente à crédit** (`sales.credit`, limite verrouillée, annulation
+  contre-passée), règlements de créances (espèces en caisse ou compte de trésorerie), achats (entrée de stock, dette fournisseur,
+  paiements partiels, option mise à jour du prix de revient), journal et soldes fournisseurs, dépenses (catégories, annulation
+  unique), comptes de trésorerie, **synthèse financière** `GET /finance/summary`. Migration `20261223000000_customers_purchases_finance`
+  (+ retour arrière) : 10 tables (RLS forcée, FK composites), `sales.customer_id` / `credit_amount`, permissions
+  `customers.view` et `sales.credit` (24 au total). Voir ADR-008.
+- **Flutter** : écrans Clients (liste, fiche, règlement), Achats (dettes, saisie, règlement), Finances (synthèse par période,
+  comptes, dépenses), option « Vente à crédit » dans le paiement du POS (client obligatoire, limite vérifiée localement puis
+  revalidée par le serveur), crédit sur le reçu, nouveaux messages d'erreur.
+- **Tests** : 19 tests d'intégration PostgreSQL réels (`api-phase5.db-spec.ts`) ; 10 tests Flutter.
+
+### Défaut trouvé et corrigé pendant la phase
+Le règlement d'un achat posait un `SELECT … FOR UPDATE` sur `purchases` (table en ajout seul, sans droit UPDATE) → erreur 500.
+Le verrou porte désormais sur la fiche du fournisseur (test de règlements simultanés ajouté).
+
+### Non réalisé / limites
+Bons de commande, retours fournisseurs, annulation d'achat, multi-devises et taux de change, virements entre comptes, fidélité,
+retours sur ventes à crédit (refusés explicitement). Règlements, achats et dépenses : en ligne seulement. La synthèse est une
+estimation de gestion, pas une comptabilité réglementaire. Migrations Phase 3, 4 et 5 non appliquées à Neon.
+
 ## [Phase 4] — 2026-12-18 — Hors ligne et synchronisation
 
 ### Ajouté

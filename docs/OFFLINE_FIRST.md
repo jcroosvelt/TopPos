@@ -28,7 +28,7 @@ ou décision du responsable, elle est rejouée explicitement. Aucun stock négat
   backend sur PostgreSQL local réel. Le build Web release compile.
 - Stock affiché hors ligne : **indicatif** (ventes d'autres appareils invisibles jusqu'à la prochaine synchronisation).
 - Pas de chiffrement de la base locale (ADR-007) ; pas d'impression hors ligne (l'impression n'existe pas encore).
-- Pas de remises ni de ventes à crédit hors ligne ; seule `sale.create` est synchronisée.
+- Vente à crédit (Phase 5) : le **choix du client exige le réseau** (liste en ligne) ; la vente peut ensuite être mise en file. Le serveur revalide la limite à la synchronisation (dépassement → `needs_review`). Règlements, achats et dépenses : en ligne seulement. Seule `sale.create` est synchronisée.
 - Horloge d'appareil fausse : l'heure de vente est bornée à « maintenant » côté serveur, mais une horloge très en retard
   date la vente trop tôt (au-delà de 30 jours : à vérifier).
 - Pull : pagination par horodatage ; plus de 500 produits au **même** `updated_at` bloqueraient (non reproductible en pratique).

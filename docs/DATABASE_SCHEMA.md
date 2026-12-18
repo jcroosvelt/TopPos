@@ -127,3 +127,12 @@ Voir [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
   Index `(tenant_id, occurred_at)`. Les ventes existantes reçoivent `occurred_at = created_at`.
 - `sync_operations.result jsonb` : résultat mémorisé renvoyé tel quel au rejeu.
 - Retour arrière : `prisma/rollbacks/20261222000000_offline_sync.down.sql` (testé par le test d'aller-retour de migrations).
+
+## Phase 5 — clients, achats, finances (migration `20261223000000_customers_purchases_finance`)
+Tables : `customers`, `customer_ledger_entries`, `financial_accounts`, `financial_transactions`, `supplier_ledger_entries`,
+`purchases`, `purchase_items`, `purchase_payments`, `expense_categories`, `expenses` — `tenant_id`, RLS forcée, FK composites.
+Ajout seul (triggers + privilèges) : les deux journaux, `financial_transactions`, `purchases`, `purchase_items`, `purchase_payments`.
+`expenses` : seul le passage `recorded → voided` est permis (`expenses_guard`). `sales` gagne `customer_id` et `credit_amount` ;
+`sales_amounts_chk` devient `credit_amount = max(total − encaissé, 0)` et `change_given = max(encaissé − total, 0)`,
+`credit_amount > 0` exige un client. Signes imposés par CHECK (ex. `sale_credit > 0`, `payment < 0`). Voir ADR-008.
+Retour arrière : `prisma/rollbacks/20261223000000_customers_purchases_finance.down.sql` (refuse s'il existe des ventes à crédit).
