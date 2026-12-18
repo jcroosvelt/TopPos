@@ -23,7 +23,19 @@
 multi-paiements, monnaie, stock insuffisant (rien n'est créé), idempotence et conflit, remises et permission,
 annulation, retours partiels sans dérive d'arrondi, isolation entre entreprises, ajout seul.
 
-## Tests obligatoires à venir (master prompt §5.7)
-Vente hors ligne, crash après vente, redémarrage, requête répétée, réponse perdue, synchronisation
-partielle, mise à jour avec opérations en attente, deux appareils vendant le même article,
-révocation d'appareil, restauration de sauvegarde. Prévus en Phases 3-4 et 9.
+## Phase 4 — scénarios du master prompt §5.7
+| Scénario | Où il est vérifié |
+| --- | --- |
+| Vente hors ligne | `mobile/test/core/offline/offline_test.dart` (écriture locale sans réseau) ; `sales_test.dart` (parcours complet hors ligne, reçu provisoire) |
+| Arrêt brutal après une vente | transaction locale unique + test de réouverture d'une base **fichier** avec opération « en cours » |
+| Redémarrage de l'appareil | idem ; `offline_ui_test.dart` (reprise de session hors ligne avec profil en cache) |
+| Retour du réseau | `offline_test.dart` ; `sales_test.dart` (même identifiant, numéro officiel affiché) |
+| Requête répétée | `offline_test.dart` ; backend `api-phase4.db-spec.ts` (`replayed`, pas de doublon, envois simultanés) |
+| Réponse perdue après acceptation | `offline_test.dart` (le serveur a accepté, un seul `salesCreated`) ; backend (rejeu) |
+| Synchronisation partielle | `offline_test.dart` ; backend (lot : un `synced`, un `needs_review`, un `failed`) |
+| Mise à jour avec opérations en attente | `offline_test.dart` (enregistrement d'une version antérieure, champs optionnels absents) |
+| Deux appareils, même article | `offline_test.dart` ; backend (stock épuisé → `needs_review`, rejouable après réapprovisionnement) |
+| Révocation / refus d'appareil | `offline_test.dart` (403 : ventes conservées) ; backend (`device_required`, identifiant d'un autre appareil) |
+| Restauration de sauvegarde | `offline_test.dart` (recul de `serverTime` → rechargement). **La restauration serveur elle-même n'est pas testée** (Phase 9) |
+
+Non couvert : appareil Android réel, coupure réseau réelle, base Neon réelle, endurance (milliers d'opérations), chiffrement local.

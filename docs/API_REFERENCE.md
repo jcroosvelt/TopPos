@@ -89,3 +89,14 @@ Codes d'erreur : `no_open_session`, `session_already_open`, `session_closed`, `i
 `no_wholesale_price`, `sale_already_voided`, `sale_has_returns`, `sale_voided`, `return_exceeds_sold`, `refund_exceeds_paid`,
 `refund_must_be_positive`, `duplicate_line`, `payment_method_code_taken`, `payment_method_inactive`,
 `idempotency_key_required`, `idempotency_conflict` (422), `insufficient_stock` (409).
+
+## Synchronisation hors ligne (Phase 4)
+Détail : `docs/SYNC_PROTOCOL.md`. Permission `sales.create` pour les deux routes ; `tenantId` toujours déduit du jeton.
+
+| Route | Rôle |
+| --- | --- |
+| `POST /sync/push` | envoie 1 à 50 opérations `sale.create` ; HTTP 200 avec un résultat par opération (`synced`, `needs_review`, `failed`, `retry`) |
+| `GET /sync/pull?cursor=&limit=&branchId=` | catalogue incrémental (sans prix d'achat), catégories, moyens de paiement, soldes, entreprise/succursale, `cursor`, `hasMore`, `serverTime` |
+
+Codes : `device_required` (400, jeton sans appareil), `invalid_payload`, `operation_too_old`, `operation_owned_by_other_device`
+(dans les résultats), `branch_forbidden` (403). Le reçu d'une vente synchronisée expose `occurredAt` (instant réel de la vente).

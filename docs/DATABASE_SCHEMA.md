@@ -121,3 +121,9 @@ métier devra ajouter sa politique RLS dans sa migration.
 ## 7. Migrations
 
 Voir [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
+
+## Phase 4 — synchronisation (migration `20261222000000_offline_sync`)
+- `sales.occurred_at timestamptz NOT NULL DEFAULT now()` : instant réel de la vente (appareil, borné à l'arrivée) ; `created_at` = réception.
+  Index `(tenant_id, occurred_at)`. Les ventes existantes reçoivent `occurred_at = created_at`.
+- `sync_operations.result jsonb` : résultat mémorisé renvoyé tel quel au rejeu.
+- Retour arrière : `prisma/rollbacks/20261222000000_offline_sync.down.sql` (testé par le test d'aller-retour de migrations).

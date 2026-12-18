@@ -1,5 +1,22 @@
 # Changelog
 
+## [Phase 4] — 2026-12-18 — Hors ligne et synchronisation
+
+### Ajouté
+- **Backend** : `POST /sync/push` (lots de 50, une transaction par opération, résultat par opération, rejeu idempotent,
+  opération propre à un appareil, âge maximal 30 jours), `GET /sync/pull` (catalogue incrémental sans prix d'achat, références,
+  soldes, entreprise/succursale). Migration `20261222000000_offline_sync` (+ retour arrière) : `sales.occurred_at`, `sync_operations.result`.
+  Les modifications de variantes et de codes-barres font avancer `updated_at` du produit. Voir ADR-007, SYNC_PROTOCOL.md.
+- **Flutter** : base locale sembast (fichier / IndexedDB), file d'envoi, vente « local d'abord » avec reçu provisoire, catalogue et caisse
+  lus depuis le cache, synchronisation automatique (20 s, au démarrage, après chaque vente), indicateur d'état, écran de synchronisation
+  (opérations à vérifier, réessai explicite), reprise de session hors ligne, détection d'une restauration serveur.
+- **Tests** : 12 tests d'intégration backend sur PostgreSQL réel ; tests Flutter hors ligne (scénarios §5.7, voir TEST_STRATEGY.md).
+- **Documentation** : ADR-007, ADR-003 finalisée, OFFLINE_FIRST.md, SYNC_PROTOCOL.md.
+
+### Non réalisé / limites
+Annulation, retours, mouvements de stock et caisse restent en ligne ; stock hors ligne indicatif ; pas de chiffrement local ; pas d'impression ;
+non testé sur appareil Android réel ni sur Neon. Migrations Phase 3 et 4 non appliquées au projet Neon (déploiement à la demande du propriétaire).
+
 ## [Phase 3] — 2026-12-17 — Caisse et ventes
 
 ### Ajouté

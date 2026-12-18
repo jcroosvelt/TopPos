@@ -1,6 +1,6 @@
 # ADR-003 — Synchronisation hors connexion (amorce)
 
-- **Statut :** Proposée — sera finalisée en Phase 4
+- **Statut :** Acceptée — finalisée en Phase 4 (voir ADR-007, docs/OFFLINE_FIRST.md et docs/SYNC_PROTOCOL.md)
 - **Date :** 2026-12-17
 
 ## Décisions déjà actées (reflétées dans le schéma Phase 0)
@@ -12,7 +12,7 @@
 4. Les ventes validées sont immuables ; les corrections passent par retours/écritures correctives.
 5. Le statut réseau et le statut de synchronisation sont deux notions distinctes dans l'interface.
 
-## À décider en Phase 4
-Moteur de stockage Web (IndexedDB vs alternative Drift Web), format des lots et du curseur,
-politique de résolution des conflits de stock entre appareils déconnectés, tolérance hors ligne
-de la licence, chiffrement des données locales.
+## Décidé en Phase 4
+Moteur de stockage : sembast (IndexedDB sur le Web) — ADR-007. Format des lots et du curseur : `docs/SYNC_PROTOCOL.md`.
+Conflits de stock : jamais résolus en silence (`needs_review`, rejeu explicite). Tolérance de licence hors ligne :
+reportée avec le module de licences. Chiffrement des données locales : reporté (Phase 9), risque documenté dans l'ADR-007.
