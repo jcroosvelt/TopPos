@@ -78,7 +78,12 @@ export class SalesService {
 
   // ───────────── Création ─────────────
 
-  async create(auth: AuthContext, dto: CreateSaleDto, key: string | undefined) {
+  async create(
+    auth: AuthContext,
+    dto: CreateSaleDto,
+    key: string | undefined,
+    opts: { occurredAt?: Date } = {},
+  ) {
     if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
     const wantsDiscount = dto.lines.some(
       (l) => l.discountAmount !== undefined || l.discountPercent !== undefined,
@@ -90,7 +95,9 @@ export class SalesService {
       });
     }
     const run = () =>
-      this.prisma.withTenant(auth.tenantId, (tx) => this.createInTx(tx, auth, dto, key));
+      this.prisma.withTenant(auth.tenantId, (tx) =>
+        this.createInTx(tx, auth, dto, key, opts.occurredAt),
+      );
     try {
       return await run();
     } catch (e) {
@@ -106,6 +113,7 @@ export class SalesService {
     auth: AuthContext,
     dto: CreateSaleDto,
     key: string,
+    occurredAt?: Date,
   ) {
     const tenantId = auth.tenantId;
 
@@ -251,6 +259,7 @@ export class SalesService {
         changeGiven: change,
         note: dto.note?.trim() ?? null,
         idempotencyKey: key,
+        ...(occurredAt ? { occurredAt } : {}),
       },
     });
 
@@ -402,6 +411,7 @@ export class SalesService {
       number: s.number,
       status: s.status,
       createdAt: s.createdAt,
+      occurredAt: s.occurredAt,
       business: { name: business.tradeName ?? business.name },
       branch: { id: s.branch.id, code: s.branch.code, name: s.branch.name },
       cashier: cashier ? { id: cashier.id, name: cashier.fullName } : null,

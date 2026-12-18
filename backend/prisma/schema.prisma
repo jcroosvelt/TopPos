@@ -385,6 +385,8 @@ model SyncOperation {
   status          SyncOperationStatus @default(pending)
   attempts        Int                 @default(0)
   lastError       String?             @map("last_error") @db.VarChar(500)
+  /// Résultat renvoyé à l'appareil (identifiants et numéros créés) : permet un rejeu identique.
+  result          Json?
   clientCreatedAt DateTime            @map("client_created_at") @db.Timestamptz(6)
   receivedAt      DateTime            @default(now()) @map("received_at") @db.Timestamptz(6)
   processedAt     DateTime?           @map("processed_at") @db.Timestamptz(6)
@@ -879,6 +881,8 @@ model Sale {
   changeGiven    Decimal    @map("change_given") @db.Decimal(18, 4)
   note           String?    @db.VarChar(300)
   idempotencyKey String     @map("idempotency_key") @db.VarChar(128)
+  /// Instant réel de la vente (horloge de l'appareil, borné) ; `createdAt` = enregistrement serveur.
+  occurredAt     DateTime   @default(now()) @map("occurred_at") @db.Timestamptz(6)
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   voidedAt       DateTime?  @map("voided_at") @db.Timestamptz(6)
   voidedBy       String?    @map("voided_by") @db.Uuid
@@ -896,6 +900,7 @@ model Sale {
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, branchId, createdAt(sort: Desc)])
   @@index([tenantId, sessionId])
+  @@index([tenantId, occurredAt])
   @@map("sales")
 }
 

@@ -3,7 +3,7 @@
 1. **Lire d'abord** `MASTERPROMPT_TOPPOS.md` (spécification de référence) puis `docs/ARCHITECTURE.md`
    et `docs/DECISIONS/` (écarts et hypothèses déjà tranchés).
 2. Travailler **par phases** (plan §14) ; ne pas commencer la phase suivante avant validation.
-   Phase actuelle : **0, 1 et 2 validées ; 3 (caisse et ventes) terminée (backend + interface Flutter de base), en attente de validation** → prochaine : Phase 4 (offline-first).
+   Phase actuelle : **0 à 3 validées ; 4 (offline-first) en cours** → prochaine : Phase 5 (clients, achats, finances).
 3. Rendre compte au format du §17 ; ne jamais présenter un test non exécuté comme réussi.
 
 ## Commandes

@@ -202,6 +202,7 @@ export class ProductsService {
         });
         if (!product) throw new NotFoundException('Produit introuvable');
         const variantId = await this.createVariant(tx, auth.tenantId, productId, dto);
+        await this.touchProduct(tx, auth.tenantId, productId);
         await this.audit.record(tx, {
           tenantId: auth.tenantId,
           actorUserId: auth.userId,
@@ -308,6 +309,7 @@ export class ProductsService {
           "L'article a été modifié entre-temps. Rechargez puis réessayez.",
         );
       }
+      await this.touchProduct(tx, auth.tenantId, before.productId);
       const after = await tx.productVariant.findUniqueOrThrow({
         where: { id },
         include: { barcodes: true },
@@ -343,6 +345,7 @@ export class ProductsService {
         const barcode = await tx.barcode.create({
           data: { tenantId: auth.tenantId, variantId, code: dto.code },
         });
+        await this.touchProduct(tx, auth.tenantId, variant.productId);
         await this.audit.record(tx, {
           tenantId: auth.tenantId,
           actorUserId: auth.userId,
@@ -367,6 +370,10 @@ export class ProductsService {
         where: { id: barcodeId, variantId, tenantId: auth.tenantId },
       });
       if (r.count !== 1) throw new NotFoundException('Code-barres introuvable');
+      const owner = await tx.productVariant.findFirst({
+        where: { id: variantId, tenantId: auth.tenantId },
+      });
+      if (owner) await this.touchProduct(tx, auth.tenantId, owner.productId);
       await this.audit.record(tx, {
         tenantId: auth.tenantId,
         actorUserId: auth.userId,
@@ -381,6 +388,14 @@ export class ProductsService {
   }
 
   // ───────────── Outils internes ─────────────
+
+  /** Fait avancer le curseur de synchronisation du produit (appareils hors ligne). */
+  private async touchProduct(tx: TenantTransaction, tenantId: string, productId: string) {
+    await tx.product.updateMany({
+      where: { id: productId, tenantId },
+      data: { updatedAt: new Date() },
+    });
+  }
 
   private async createVariant(
     tx: TenantTransaction,

@@ -52,10 +52,10 @@ export class ApiHarness {
     await this.app.close();
   }
 
-  login(t: { slug: string; email: string }, password: string) {
+  login(t: { slug: string; email: string }, password: string, device?: object) {
     return request(this.http)
       .post('/api/v1/auth/login')
-      .send({ tenant: t.slug, email: t.email, password });
+      .send({ tenant: t.slug, email: t.email, password, ...(device ? { device } : {}) });
   }
 
   async provision(label: string): Promise<Tenant> {
@@ -89,7 +89,7 @@ export class ApiHarness {
     t: Tenant,
     permissions: string[],
     branchId?: string,
-  ): Promise<{ id: string; token: string }> {
+  ): Promise<{ id: string; token: string; email: string }> {
     const role = await request(this.http)
       .post('/api/v1/roles')
       .set(bearer(ownerToken))
@@ -109,7 +109,7 @@ export class ApiHarness {
       .send({ currentPassword: temp, newPassword: NEW_PASSWORD })
       .expect(204);
     const l2 = await this.login({ slug: t.slug, email }, NEW_PASSWORD).expect(200);
-    return { id: created.body.user.id, token: l2.body.accessToken };
+    return { id: created.body.user.id, token: l2.body.accessToken, email };
   }
 
   async sql<T = Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T[]> {
