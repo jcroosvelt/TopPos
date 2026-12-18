@@ -172,6 +172,31 @@ class ApiClient {
         return 'Cette vente a déjà été enregistrée avec un contenu différent.';
       case 'branch_forbidden':
         return 'Accès refusé à cette succursale.';
+      case 'credit_limit_exceeded':
+        return 'Limite de crédit du client dépassée.';
+      case 'credit_not_allowed':
+        return "Ce client n'a aucun crédit autorisé.";
+      case 'customer_required':
+        return 'Choisissez un client pour une vente à crédit.';
+      case 'customer_inactive':
+        return 'Ce client est désactivé.';
+      case 'credit_sale_return_unsupported':
+        return "Le retour sur une vente à crédit n'est pas encore pris en charge : annulez la vente.";
+      case 'payment_exceeds_balance':
+        return 'Le règlement dépasse le solde dû par le client.';
+      case 'payment_exceeds_due':
+      case 'payment_exceeds_total':
+        return 'Le paiement dépasse le reste dû.';
+      case 'nothing_due':
+        return 'Rien à régler : le solde est déjà nul.';
+      case 'account_required':
+        return 'Choisissez le compte de trésorerie.';
+      case 'account_inactive':
+        return 'Ce compte est désactivé.';
+      case 'expense_already_voided':
+        return 'Cette dépense est déjà annulée.';
+      case 'duplicate_item':
+        return 'Un article ne peut figurer qu’une fois par achat.';
       case 'version_conflict':
         return "Modifié entre-temps par quelqu'un d'autre. Rechargez puis réessayez.";
     }

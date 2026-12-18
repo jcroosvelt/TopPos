@@ -30,6 +30,9 @@ class LocalSales {
     required List<CartLine> lines,
     required List<PaymentInput> payments,
     required Map<String, String> methodNames,
+    String? customerId,
+    String? customerName,
+    bool onCredit = false,
     DateTime? now,
   }) async {
     final existing = await LocalDb.receipts.record(opId).get(_local.db);
@@ -40,9 +43,14 @@ class LocalSales {
     final total = subtotal + tax;
     final paid = [for (final p in payments) parseScaled(p.amount, 2) ?? 0];
     final tendered = paid.fold<int>(0, (a, c) => a + c);
-    if (lines.isEmpty || tendered < total) {
-      throw ArgumentError('Vente incomplète ou montant insuffisant.');
+    if (lines.isEmpty) throw ArgumentError('Vente vide.');
+    if (tendered < total && (!onCredit || customerId == null)) {
+      throw ArgumentError(
+        'Montant insuffisant (ou client manquant pour le crédit).',
+      );
     }
+    final credit = tendered < total ? total - tendered : 0;
+    final change = tendered > total ? tendered - total : 0;
     final createdAt = (now ?? DateTime.now()).toUtc();
     final business =
         (await _local.getMeta<Map<String, Object?>>('business')) ??
@@ -72,6 +80,8 @@ class LocalSales {
           for (final p in payments)
             {'methodId': p.methodId, 'amount': p.amount},
         ],
+        'customerId': ?customerId,
+        if (onCredit) 'onCredit': true,
       },
     );
     final number = 'LOCAL-${opId.substring(0, 6).toUpperCase()}';
@@ -89,7 +99,9 @@ class LocalSales {
       'taxTotal': formatCents(tax),
       'total': formatCents(total),
       'tendered': formatCents(tendered),
-      'changeGiven': formatCents(tendered - total),
+      'changeGiven': formatCents(change),
+      'creditAmount': formatCents(credit),
+      if (customerName != null) 'customer': {'name': customerName},
       'returns': <Object?>[],
       'lines': [
         for (final l in lines)

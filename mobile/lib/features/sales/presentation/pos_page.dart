@@ -1,3 +1,7 @@
+import '../../../core/format/amount.dart';
+import '../../customers/domain/customer_models.dart';
+import '../../customers/presentation/customers_providers.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -725,6 +729,10 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
   String? _error;
   bool _busy = false;
 
+  /// Vente à crédit : le solde non encaissé devient une créance sur [_customer].
+  bool _credit = false;
+  Customer? _customer;
+
   @override
   void initState() {
     super.initState();
@@ -753,15 +761,35 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
 
   Future<void> _submit() async {
     final cart = ref.read(cartProvider);
-    final cents = [for (final r in _rows) _cents(r)];
+    // En vente à crédit, une ligne vide vaut « rien encaissé avec ce moyen ».
+    final used = [
+      for (final r in _rows)
+        if (!(_credit && r.controller.text.trim().isEmpty)) r,
+    ];
+    final cents = [for (final r in used) _cents(r)];
     if (cents.contains(null) || cents.any((c) => c == 0)) {
       setState(() => _error = 'Montant invalide (2 décimales maximum).');
       return;
     }
     final tendered = cents.fold<int>(0, (a, c) => a + c!);
     if (tendered < cart.totalCents) {
-      setState(() => _error = 'Le montant encaissé est insuffisant.');
-      return;
+      if (!_credit) {
+        setState(() => _error = 'Le montant encaissé est insuffisant.');
+        return;
+      }
+      final c = _customer;
+      if (c == null) {
+        setState(() => _error = 'Choisissez le client à créditer.');
+        return;
+      }
+      final available = parseScaled(c.availableCredit, 2) ?? 0;
+      if (cart.totalCents - tendered > available) {
+        setState(
+          () => _error =
+              'Limite de crédit dépassée (disponible : ${showAmount(c.availableCredit)}).',
+        );
+        return;
+      }
     }
     setState(() {
       _busy = true;
@@ -782,10 +810,13 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
         branchId: session?.branchId,
         lines: cart.lines,
         payments: [
-          for (var i = 0; i < _rows.length; i++)
-            (methodId: _rows[i].methodId, amount: formatCents(cents[i]!)),
+          for (var i = 0; i < used.length; i++)
+            (methodId: used[i].methodId, amount: formatCents(cents[i]!)),
         ],
         methodNames: {for (final m in widget.methods) m.id: m.name},
+        customerId: _credit ? _customer?.id : null,
+        customerName: _credit ? _customer?.name : null,
+        onCredit: _credit,
       );
       final sync = ref.read(syncControllerProvider.notifier);
       unawaited(sync.refreshCounts());
@@ -807,12 +838,63 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
     }
   }
 
+  Widget _creditSection() {
+    final customers = ref.watch(activeCustomersProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Vente à crédit'),
+          subtitle: const Text('Le reste devient une créance sur le client'),
+          value: _credit,
+          onChanged: _busy
+              ? null
+              : (v) => setState(() {
+                  _credit = v;
+                  // À crédit : on saisit ce qui est encaissé maintenant (souvent rien).
+                  _rows.first.controller.text = v
+                      ? ''
+                      : formatCents(ref.read(cartProvider).totalCents);
+                }),
+        ),
+        if (_credit)
+          customers.when(
+            loading: () => const LinearProgressIndicator(),
+            error: (e, _) => const Text(
+              'Liste des clients indisponible (hors ligne ?) : '
+              'la vente à crédit exige une connexion.',
+            ),
+            data: (list) => DropdownButtonFormField<String>(
+              initialValue: _customer?.id,
+              isExpanded: true,
+              hint: const Text('Client'),
+              items: [
+                for (final c in list)
+                  DropdownMenuItem(
+                    value: c.id,
+                    child: Text(
+                      '${c.name} · dispo ${showAmount(c.availableCredit)}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (id) => setState(
+                () => _customer = list.firstWhere((c) => c.id == id),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
     final cents = [for (final r in _rows) _cents(r) ?? 0];
     final tendered = cents.fold<int>(0, (a, c) => a + c);
     final diff = tendered - cart.totalCents;
+    final canCredit = profileOf(ref)?.can('sales.credit') ?? false;
     return AlertDialog(
       title: Text('Encaisser ${formatCents(cart.totalCents)}'),
       content: SizedBox(
@@ -863,10 +945,13 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
                 icon: const Icon(Icons.add),
                 label: const Text('Ajouter un paiement'),
               ),
+              if (canCredit) _creditSection(),
               const SizedBox(height: AppSpacing.sm),
               Text(
                 diff >= 0
                     ? 'Monnaie à rendre : ${formatCents(diff)}'
+                    : _credit
+                    ? 'À crédit : ${formatCents(-diff)}'
                     : 'Reste à payer : ${formatCents(-diff)}',
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),

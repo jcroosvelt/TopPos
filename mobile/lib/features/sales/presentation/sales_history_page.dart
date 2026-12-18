@@ -200,6 +200,11 @@ class ReceiptPage extends ConsumerWidget {
                         const Divider(),
                         for (final p in r.payments) _line(p.name, p.amount),
                         _line('Monnaie rendue', r.changeGiven),
+                        if (r.hasCredit) ...[
+                          _line('À crédit', r.creditAmount, bold: true),
+                          if (r.customerName != null)
+                            _line('Client', r.customerName!),
+                        ],
                       ],
                     ),
                   ),

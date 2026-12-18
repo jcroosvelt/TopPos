@@ -41,6 +41,19 @@ const _items = [
     'products.view',
   ),
   _NavItem('Stock', Icons.warehouse_outlined, '/stock', 'inventory.view'),
+  _NavItem('Clients', Icons.groups_outlined, '/customers', 'customers.view'),
+  _NavItem(
+    'Achats',
+    Icons.local_shipping_outlined,
+    '/purchases',
+    'purchases.manage',
+  ),
+  _NavItem(
+    'Finances',
+    Icons.account_balance_outlined,
+    '/finance',
+    'reports.view',
+  ),
   _NavItem('Synchronisation', Icons.sync, '/sync'),
 ];
 

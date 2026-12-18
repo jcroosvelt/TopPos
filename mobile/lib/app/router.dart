@@ -7,6 +7,11 @@ import '../features/auth/presentation/brand_logo.dart';
 import '../features/auth/presentation/change_password_page.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/catalog/presentation/product_form_page.dart';
+import '../features/customers/presentation/customer_detail_page.dart';
+import '../features/customers/presentation/customers_page.dart';
+import '../features/finance/presentation/finance_page.dart';
+import '../features/purchasing/presentation/purchase_form_page.dart';
+import '../features/purchasing/presentation/purchases_page.dart';
 import '../features/catalog/presentation/products_page.dart';
 import '../features/catalog/presentation/stock_page.dart';
 import '../features/offline/presentation/sync_page.dart';
@@ -26,6 +31,10 @@ abstract final class AppRoutes {
   static const cash = '/cash';
   static const sales = '/sales';
   static const sync = '/sync';
+  static const customers = '/customers';
+  static const purchases = '/purchases';
+  static const newPurchase = '/purchases/new';
+  static const finance = '/finance';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
@@ -94,6 +103,27 @@ GoRouter buildRouter({
         path: '/sales/:id',
         builder: (context, state) =>
             ReceiptPage(saleId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: AppRoutes.customers,
+        builder: (context, state) => const CustomersPage(),
+      ),
+      GoRoute(
+        path: '/customers/:id',
+        builder: (context, state) =>
+            CustomerDetailPage(customerId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: AppRoutes.purchases,
+        builder: (context, state) => const PurchasesPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.newPurchase,
+        builder: (context, state) => const PurchaseFormPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.finance,
+        builder: (context, state) => const FinancePage(),
       ),
       GoRoute(
         path: AppRoutes.login,

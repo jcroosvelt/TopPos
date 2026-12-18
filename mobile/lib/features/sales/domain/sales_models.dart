@@ -188,6 +188,8 @@ class Receipt {
     required this.total,
     required this.tendered,
     required this.changeGiven,
+    this.creditAmount = '0.00',
+    this.customerName,
     required this.lines,
     required this.payments,
     required this.hasReturns,
@@ -212,6 +214,8 @@ class Receipt {
     total: j['total'] as String,
     tendered: j['tendered'] as String,
     changeGiven: j['changeGiven'] as String,
+    creditAmount: (j['creditAmount'] as String?) ?? '0.00',
+    customerName: (j['customer'] as Map<String, dynamic>?)?['name'] as String?,
     voidReason: j['voidReason'] as String?,
     syncState: j['syncState'] as String?,
     syncMessage: j['syncMessage'] as String?,
@@ -240,6 +244,10 @@ class Receipt {
   final String total;
   final String tendered;
   final String changeGiven;
+
+  /// Part non encaissée de la vente (créance sur le client) ; « 0.00 » si payée.
+  final String creditAmount;
+  final String? customerName;
   final String? voidReason;
   final bool hasReturns;
 
@@ -250,6 +258,7 @@ class Receipt {
   final List<ReceiptPayment> payments;
 
   bool get isVoided => status == 'voided';
+  bool get hasCredit => RegExp(r'[1-9]').hasMatch(creditAmount);
   bool get isLocal => syncState != null;
 }
 

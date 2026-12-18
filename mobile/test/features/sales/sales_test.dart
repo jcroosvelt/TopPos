@@ -49,7 +49,10 @@ Map<String, dynamic> receiptJson() => {
   ],
 };
 
-FakeApi api({FakeSyncServer? server}) {
+FakeApi api({
+  FakeSyncServer? server,
+  List<String> extraPermissions = const [],
+}) {
   final sync = server ?? FakeSyncServer();
   return FakeApi((r, i) {
     final path = r.url.path;
@@ -61,6 +64,7 @@ FakeApi api({FakeSyncServer? server}) {
         'sales.view',
         'sales.create',
         'cash.manage',
+        ...extraPermissions,
       ];
       return jsonResponse(200, s);
     }
@@ -74,6 +78,19 @@ FakeApi api({FakeSyncServer? server}) {
           'openingFloat': '0.00',
         },
       });
+    }
+    if (path.endsWith('/customers')) {
+      return jsonResponse(200, [
+        {
+          'id': 'c1',
+          'name': 'Marie Dupont',
+          'creditLimit': '100.0000',
+          'balance': '0.0000',
+          'availableCredit': '100.0000',
+          'isActive': true,
+          'version': 1,
+        },
+      ]);
     }
     if (path.endsWith('/payment-methods')) {
       return jsonResponse(200, [
@@ -293,4 +310,62 @@ void main() {
     expect(find.text('Le montant encaissé est insuffisant.'), findsOneWidget);
     expect(server.pushCount, 0);
   });
+
+  testWidgets(
+    'vente à crédit : réservée à sales.credit, créance envoyée avec le client',
+    (tester) async {
+      tall(tester);
+      // Sans le droit : aucune option de crédit.
+      final plain = api();
+      await tester.pumpWidget(app(plain));
+      await tester.pumpAndSettle();
+      await addSavonAndPay(tester);
+      expect(find.text('Vente à crédit'), findsNothing);
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'vente à crédit : client obligatoire, puis opération avec customerId et onCredit',
+    (tester) async {
+      tall(tester);
+      final server = FakeSyncServer();
+      final fake = api(server: server, extraPermissions: ['sales.credit']);
+      await tester.pumpWidget(app(fake));
+      await tester.pumpAndSettle();
+      await addSavonAndPay(tester);
+      await tester.tap(find.text('Vente à crédit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Montant'), '5');
+      await tester.pump();
+      expect(find.text('À crédit : 6.55'), findsOneWidget);
+      // Sans client : refusé, rien n'est envoyé.
+      await tester.tap(find.text('Valider la vente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choisissez le client à créditer.'), findsOneWidget);
+      expect(server.pushCount, 0);
+
+      await tester.tap(
+        find.widgetWithText(DropdownButtonFormField<String>, 'Client'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Marie Dupont').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Valider la vente'));
+      await tester.pumpAndSettle();
+      expect(server.pushCount, 1);
+      final op =
+          (server.pushedBodies.single['operations'] as List).single
+              as Map<String, dynamic>;
+      final payload = op['payload'] as Map<String, dynamic>;
+      expect(payload['customerId'], 'c1');
+      expect(payload['onCredit'], isTrue);
+      expect((payload['payments'] as List).single, {
+        'methodId': 'pm1',
+        'amount': '5.00',
+      });
+      expect(payload.containsKey('total'), isFalse);
+    },
+  );
 }

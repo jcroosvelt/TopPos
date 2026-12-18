@@ -1,0 +1,258 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/shell/app_shell.dart';
+import '../../../app/theme/app_theme.dart';
+import '../../../app/theme/brand_colors.dart';
+import '../../../core/format/amount.dart';
+import '../../catalog/presentation/products_page.dart';
+import '../../finance/presentation/finance_providers.dart';
+import '../../sales/presentation/sales_providers.dart';
+import '../domain/purchasing_models.dart';
+import 'purchasing_providers.dart';
+
+/// Achats fournisseurs : dettes en cours, historique et règlement du reste dû.
+class PurchasesPage extends ConsumerWidget {
+  const PurchasesPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final balances = ref.watch(supplierBalancesProvider);
+    final purchases = ref.watch(purchasesProvider);
+    return AppShell(
+      title: 'Achats',
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () async {
+            final ok = await context.push<bool>('/purchases/new');
+            if (ok == true) {
+              ref.invalidate(purchasesProvider);
+              ref.invalidate(supplierBalancesProvider);
+            }
+          },
+          icon: const Icon(Icons.add_shopping_cart),
+          label: const Text('Nouvel achat'),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                Text(
+                  'Dettes fournisseurs',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                balances.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (e, _) => Text(errorText(e)),
+                  data: (list) {
+                    final owed = list
+                        .where((b) => isPositiveAmount(b.balance))
+                        .toList();
+                    return owed.isEmpty
+                        ? const Text('Aucune dette en cours.')
+                        : Card(
+                            color: Colors.white,
+                            child: Column(
+                              children: [
+                                for (final b in owed)
+                                  ListTile(
+                                    dense: true,
+                                    title: Text(b.name),
+                                    trailing: Text(
+                                      showAmount(b.balance),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: BrandColors.error,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                  },
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Text('Achats', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: AppSpacing.sm),
+                purchases.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (e, _) => Text(errorText(e)),
+                  data: (list) => list.isEmpty
+                      ? const Text('Aucun achat.')
+                      : Card(
+                          color: Colors.white,
+                          child: Column(
+                            children: [
+                              for (final p in list)
+                                ListTile(
+                                  title: Text(
+                                    '${p.number} · ${p.supplierName}',
+                                  ),
+                                  subtitle: Text(
+                                    'Total ${showAmount(p.total)} · payé ${showAmount(p.paid)}',
+                                  ),
+                                  trailing: isPositiveAmount(p.due)
+                                      ? TextButton(
+                                          onPressed: () =>
+                                              _pay(context, ref, p),
+                                          child: Text(
+                                            'Reste ${showAmount(p.due)}',
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.check_circle,
+                                          color: BrandColors.success,
+                                        ),
+                                ),
+                            ],
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 80),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pay(
+    BuildContext context,
+    WidgetRef ref,
+    PurchaseSummary p,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _PayDialog(purchase: p),
+    );
+    if (ok == true) {
+      ref.invalidate(purchasesProvider);
+      ref.invalidate(supplierBalancesProvider);
+      ref.invalidate(accountsProvider);
+    }
+  }
+}
+
+class _PayDialog extends ConsumerStatefulWidget {
+  const _PayDialog({required this.purchase});
+
+  final PurchaseSummary purchase;
+
+  @override
+  ConsumerState<_PayDialog> createState() => _PayDialogState();
+}
+
+class _PayDialogState extends ConsumerState<_PayDialog> {
+  late final TextEditingController _amount;
+  String? _accountId;
+  String? _error;
+  bool _busy = false;
+  final String _key = newIdempotencyKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _amount = TextEditingController(
+      text: showAmount(widget.purchase.due).replaceAll('\u202F', ''),
+    );
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final amount = parseInput(_amount.text);
+    if (amount == null || !isPositiveAmount(amount) || _accountId == null) {
+      setState(() => _error = 'Montant valide et compte obligatoires.');
+      return;
+    }
+    final repo = ref.read(purchasingRepositoryProvider);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await repo.pay(
+        widget.purchase.id,
+        idempotencyKey: _key,
+        accountId: _accountId!,
+        amount: amount,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = ref.watch(accountsProvider);
+    return AlertDialog(
+      title: Text('Régler ${widget.purchase.number}'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: 'Montant',
+                helperText: 'Reste dû : ${showAmount(widget.purchase.due)}',
+              ),
+            ),
+            accounts.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (e, _) => Text(errorText(e)),
+              data: (list) => DropdownButtonFormField<String>(
+                initialValue: _accountId,
+                hint: const Text('Payé depuis le compte'),
+                items: [
+                  for (final a in list)
+                    DropdownMenuItem(value: a.id, child: Text(a.name)),
+                ],
+                onChanged: (v) => setState(() => _accountId = v),
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: Text(_busy ? 'Enregistrement…' : 'Payer'),
+        ),
+      ],
+    );
+  }
+}
