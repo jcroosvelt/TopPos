@@ -8,6 +8,6 @@ import { SalesService } from './sales.service';
   imports: [StockModule],
   controllers: [SalesController],
   providers: [SalesService, CashService],
-  exports: [SalesService],
+  exports: [SalesService, CashService],
 })
 export class SalesModule {}

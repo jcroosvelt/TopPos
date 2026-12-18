@@ -94,6 +94,15 @@ export class SalesService {
         message: "Vous n'avez pas l'autorisation d'accorder une remise.",
       });
     }
+    if (dto.onCredit && !auth.permissions.has('sales.credit')) {
+      throw new ForbiddenException({
+        code: 'permission_denied',
+        message: "Vous n'avez pas l'autorisation de vendre à crédit.",
+      });
+    }
+    if (dto.payments.length === 0 && !dto.onCredit) {
+      throw fail('payment_required', 'Au moins un paiement est requis (ou vente à crédit).');
+    }
     const run = () =>
       this.prisma.withTenant(auth.tenantId, (tx) =>
         this.createInTx(tx, auth, dto, key, opts.occurredAt),
@@ -230,15 +239,48 @@ export class SalesService {
       tendered = tendered.plus(amount);
       if (m.kind === 'cash') cashTendered = cashTendered.plus(amount);
     }
-    if (tendered.lt(total)) {
+    const credit = tendered.lt(total) ? total.minus(tendered) : dec(0);
+    if (credit.gt(0) && !dto.onCredit) {
       throw fail(
         'payment_insufficient',
         `Paiement insuffisant : reste ${money(total.minus(tendered))}.`,
       );
     }
-    const change = tendered.minus(total);
+    const change = tendered.gt(total) ? tendered.minus(total) : dec(0);
     if (change.gt(cashTendered)) {
       throw fail('change_requires_cash', "La monnaie ne peut être rendue qu'en espèces.");
+    }
+
+    // ── Client et créance : verrou de la fiche client pour sérialiser les ventes à crédit ──
+    let customer: { id: string; name: string } | null = null;
+    if (dto.customerId) {
+      const locked = await tx.$queryRaw<
+        Array<{ id: string; name: string; credit_limit: Prisma.Decimal; is_active: boolean }>
+      >`SELECT id, name, credit_limit, is_active FROM customers
+         WHERE id = ${dto.customerId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+      const c = locked[0];
+      if (!c) throw new NotFoundException('Client introuvable');
+      if (!c.is_active) throw conflict('customer_inactive', 'Client désactivé.');
+      customer = { id: c.id, name: c.name };
+      if (credit.gt(0)) {
+        const limit = dec(c.credit_limit);
+        if (limit.lte(0)) {
+          throw fail('credit_not_allowed', "Ce client n'a aucun crédit autorisé.");
+        }
+        const bal = await tx.customerLedgerEntry.aggregate({
+          where: { tenantId, customerId: c.id },
+          _sum: { amount: true },
+        });
+        const balance = dec(bal._sum.amount ?? 0);
+        if (balance.plus(credit).gt(limit)) {
+          throw fail(
+            'credit_limit_exceeded',
+            `Limite de crédit dépassée : solde ${money(balance)}, crédit ${money(credit)}, limite ${money(limit)}.`,
+          );
+        }
+      }
+    } else if (credit.gt(0)) {
+      throw fail('customer_required', 'Un client est obligatoire pour une vente à crédit.');
     }
 
     const number = await this.nextNumber(tx, tenantId, branch, 'sale');
@@ -257,6 +299,8 @@ export class SalesService {
         total,
         tendered,
         changeGiven: change,
+        creditAmount: credit,
+        customerId: customer?.id ?? null,
         note: dto.note?.trim() ?? null,
         idempotencyKey: key,
         ...(occurredAt ? { occurredAt } : {}),
@@ -266,6 +310,19 @@ export class SalesService {
     await tx.saleLine.createMany({
       data: lines.map((l) => ({ ...l, tenantId, saleId: sale.id })),
     });
+    if (credit.gt(0) && customer) {
+      await tx.customerLedgerEntry.create({
+        data: {
+          tenantId,
+          customerId: customer.id,
+          type: 'sale_credit',
+          amount: credit,
+          saleId: sale.id,
+          note: number,
+          actorUserId: auth.userId,
+        },
+      });
+    }
     await tx.salePayment.createMany({
       data: dto.payments.map((p) => {
         const m = methodById.get(p.methodId)!;
@@ -319,7 +376,13 @@ export class SalesService {
       action: 'sale.created',
       entityType: 'sale',
       entityId: sale.id,
-      after: { number, total: money(total), discount: money(discountTotal), lines: lines.length },
+      after: {
+        number,
+        total: money(total),
+        discount: money(discountTotal),
+        lines: lines.length,
+        ...(credit.gt(0) ? { credit: money(credit), customerId: customer?.id } : {}),
+      },
     });
 
     const full = await tx.sale.findFirstOrThrow({
@@ -424,6 +487,13 @@ export class SalesService {
       total: money(s.total),
       tendered: money(s.tendered),
       changeGiven: money(s.changeGiven),
+      creditAmount: money(s.creditAmount),
+      customer: s.customerId
+        ? ((await tx.customer.findFirst({
+            where: { tenantId: s.tenantId, id: s.customerId },
+            select: { id: true, name: true },
+          })) ?? null)
+        : null,
       note: s.note,
       voidedAt: s.voidedAt,
       voidReason: s.voidReason,
@@ -512,6 +582,23 @@ export class SalesService {
           },
         });
       }
+      if (sale.creditAmount.gt(0) && sale.customerId) {
+        // Verrou client puis contre-passation de la créance (le solde peut devenir créditeur si le
+        // client a déjà réglé : c'est alors une avance en sa faveur, jamais une perte silencieuse).
+        await tx.$queryRaw`SELECT id FROM customers WHERE id = ${sale.customerId}::uuid
+          AND tenant_id = ${auth.tenantId}::uuid FOR UPDATE`;
+        await tx.customerLedgerEntry.create({
+          data: {
+            tenantId: auth.tenantId,
+            customerId: sale.customerId,
+            type: 'void_credit',
+            amount: sale.creditAmount.neg(),
+            saleId: sale.id,
+            note: `annulation ${sale.number}`,
+            actorUserId: auth.userId,
+          },
+        });
+      }
       await tx.sale.update({
         where: { tenantId_id: { tenantId: auth.tenantId, id: sale.id } },
         data: {
@@ -575,6 +662,12 @@ export class SalesService {
     }
 
     if (sale.status === 'voided') throw conflict('sale_voided', 'Cette vente est annulée.');
+    if (sale.creditAmount.gt(0)) {
+      throw fail(
+        'credit_sale_return_unsupported',
+        "Le retour sur une vente à crédit n'est pas encore pris en charge : annulez la vente.",
+      );
+    }
     const method = await tx.paymentMethod.findFirst({
       where: { id: dto.refundMethodId, tenantId },
     });

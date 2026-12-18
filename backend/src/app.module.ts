@@ -8,6 +8,9 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { PermissionsGuard } from './auth/permissions.guard';
 import { CatalogModule } from './catalog/catalog.module';
 import { SalesModule } from './sales/sales.module';
+import { CustomersModule } from './customers/customers.module';
+import { FinanceModule } from './finance/finance.module';
+import { PurchasesModule } from './purchases/purchases.module';
 import { SyncModule } from './sync/sync.module';
 import { StockModule } from './stock/stock.module';
 import { BranchesModule } from './branches/branches.module';
@@ -39,6 +42,9 @@ export class AppModule {
         CatalogModule,
         StockModule,
         SalesModule,
+        CustomersModule,
+        FinanceModule,
+        PurchasesModule,
         SyncModule,
         ProvisioningModule,
         HealthModule,

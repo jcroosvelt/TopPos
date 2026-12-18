@@ -53,12 +53,18 @@ export class CreateSaleDto {
   @Type(() => SaleLineDto)
   lines!: SaleLineDto[];
 
+  /** Au moins un paiement, sauf vente à crédit (`onCredit`) où le solde restant devient une créance. */
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(10)
   @ValidateNested({ each: true })
   @Type(() => SalePaymentDto)
   payments!: SalePaymentDto[];
+
+  /** Client rattaché à la vente (obligatoire pour une vente à crédit). */
+  @IsOptional() @IsUUID() customerId?: string;
+
+  /** Autorise un paiement partiel ou nul : le reste est inscrit au compte du client (`sales.credit`). */
+  @IsOptional() @IsBoolean() onCredit?: boolean;
 
   @IsOptional() @IsString() @Length(1, 300) note?: string;
 }
