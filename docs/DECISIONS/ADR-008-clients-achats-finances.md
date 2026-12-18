@@ -18,8 +18,10 @@ rendent chaque mouvement d'argent traçable ; la « synthèse financière » est
    La limite est vérifiée sous `SELECT … FOR UPDATE` de la fiche client : des ventes simultanées ne peuvent
    pas la dépasser (test : 6 ventes en parallèle, 3 acceptées).
 3. **Annulation d'une vente à crédit** : écriture `void_credit`. Si le client avait déjà réglé, son solde devient
-   négatif = **avance en sa faveur** (jamais une perte silencieuse). **Retour partiel sur vente à crédit :
-   refusé** (422 `credit_sale_return_unsupported`) — limite documentée, à lever plus tard.
+   négatif = **avance en sa faveur** (jamais une perte silencieuse). **Retour sur vente à crédit** (complément,
+   migration `20261224000000_credit_sale_returns`) : la valeur retournée réduit **d'abord la créance restante** de la vente
+   (écriture `return_credit`, négative, liée à la vente, sous verrou client) ; seul le reste est remboursé (réponse :
+   `creditReduction`, `cashRefund`). Le code `credit_sale_return_unsupported` n'est plus émis.
 4. **Règlement d'une créance** (`POST /customers/:id/payments`) : ≤ solde dû, `Idempotency-Key` obligatoire,
    verrou client. Espèces → `cash_movements` de type `deposit` sur la caisse ouverte de l'appelant (aucun nouveau
    type enum). Autre moyen → compte de trésorerie obligatoire (`customer_payment`).
@@ -46,7 +48,7 @@ rendent chaque mouvement d'argent traçable ; la « synthèse financière » est
 
 ## Hors périmètre (documenté, non fait)
 Bons de commande (`purchase_orders`), retours fournisseurs, annulation d'un achat, taux de change et multi-devises,
-virements entre comptes, programme de fidélité, retours sur ventes à crédit, relances, export comptable.
+virements entre comptes, programme de fidélité, relances, export comptable.
 
 ## Risques et parades
 | Risque | Parade |

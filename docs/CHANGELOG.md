@@ -1,5 +1,21 @@
 # Changelog
 
+## [Complément Phases 2 à 6] — 2026-12-18 — Reprise des points non aboutis
+
+### Ajouté
+- **Impression du reçu** (Phase 3/4, critère de sortie V1) : ticket PDF 80 mm généré **localement** (donc hors ligne), police Roboto
+  embarquée (Apache 2.0), dépendances `pdf` et `printing` ; bouton « Imprimer le reçu ».
+- **Remise en pourcentage au POS** (Phase 3), droit `sales.discount`, calcul entier identique au serveur, **hors ligne inclus**
+  (opération synchronisée avec `discountPercent`).
+- **Retour / remboursement dans l'interface** (Phase 3), en ligne, clé d'idempotence, motif obligatoire.
+- **Retours sur ventes à crédit** (Phase 5) : migration `20261224000000_credit_sale_returns` (+ retour arrière) ; la valeur retournée
+  réduit d'abord la créance, le reste est remboursé.
+- **Documents manquants du §16** : `PRODUCT_OVERVIEW.md`, `AUTH_AND_PERMISSIONS.md`, `BUSINESS_RULES.md`.
+
+### Défaut corrigé
+Annulation et retour depuis un reçu ouvert via un identifiant **local** (vente venant d'être synchronisée) visaient l'identifiant
+local au lieu de l'identifiant serveur (404). Test ajouté.
+
 ## [Phase 6] — 2026-12-18 — Rapports et administration
 
 ### Ajouté

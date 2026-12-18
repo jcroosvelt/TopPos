@@ -286,7 +286,7 @@ describe('API Phase 5 — clients, crédit, achats, dépenses, trésorerie (Post
       expect(await stockOf(v)).toBe('97.000');
     });
 
-    it('annulation : la créance est contre-passée ; le retour sur vente à crédit est refusé', async () => {
+    it('annulation : la créance est contre-passée', async () => {
       const v = await product('10.00', '4.00', '50');
       const c = await customer('100.00');
       const s = await sell(owner, {
@@ -296,15 +296,6 @@ describe('API Phase 5 — clients, crédit, achats, dépenses, trésorerie (Post
         onCredit: true,
       }).expect(201);
       expect(await balanceOf(c)).toBe('30.0000');
-      const ret = await h
-        .post(owner, `/sales/${s.body.id}/returns`, {
-          reason: 'test',
-          refundMethodId: cashMethod,
-          lines: [{ saleLineId: s.body.lines[0].id, quantity: '1' }],
-        })
-        .set('Idempotency-Key', key())
-        .expect(422);
-      expect(ret.body.error.code).toBe('credit_sale_return_unsupported');
       await h.post(owner, `/sales/${s.body.id}/void`, { reason: 'erreur de saisie' }).expect(201);
       expect(await balanceOf(c)).toBe('0.0000');
       expect(await stockOf(v)).toBe('50.000');
@@ -312,6 +303,68 @@ describe('API Phase 5 — clients, crédit, achats, dépenses, trésorerie (Post
       expect(ledger.body.items.map((e: { type: string }) => e.type).sort()).toEqual([
         'sale_credit',
         'void_credit',
+      ]);
+    });
+
+    it('retour sur vente à crédit : réduit d’abord la créance, puis rembourse le reste', async () => {
+      const v = await product('10.00', '4.00', '50');
+      const c = await customer('100.00');
+      const s = await sell(owner, {
+        lines: [{ variantId: v, quantity: '4' }], // total 40, payé 10, crédit 30
+        payments: [{ methodId: cashMethod, amount: '10.00' }],
+        customerId: c,
+        onCredit: true,
+      }).expect(201);
+      const line = s.body.lines[0].id as string;
+      const ret = (quantity: string, k = key()) =>
+        h
+          .post(owner, `/sales/${s.body.id}/returns`, {
+            reason: 'retour client',
+            refundMethodId: cashMethod,
+            lines: [{ saleLineId: line, quantity }],
+          })
+          .set('Idempotency-Key', k);
+      // 1 article (10) : entièrement absorbé par la créance, aucun remboursement d'espèces.
+      const k1 = key();
+      const r1 = await ret('1', k1).expect(201);
+      expect(r1.body).toMatchObject({
+        refundTotal: '10.0000',
+        creditReduction: '10.0000',
+        cashRefund: '0.0000',
+      });
+      expect(await balanceOf(c)).toBe('20.0000');
+      // Rejeu : même résultat, aucun second effet.
+      const again = await ret('1', k1).expect(200);
+      expect(again.body).toMatchObject({
+        id: r1.body.id,
+        creditReduction: '10.0000',
+        replayed: true,
+      });
+      expect(await balanceOf(c)).toBe('20.0000');
+      // 3 articles (30) : 20 de créance restante, 10 remboursés en espèces.
+      const cashBefore = (await h.get(owner, `/cash-sessions/${sessionId}`).expect(200)).body.cash
+        .expected as string;
+      const r2 = await ret('3').expect(201);
+      expect(r2.body).toMatchObject({
+        refundTotal: '30.0000',
+        creditReduction: '20.0000',
+        cashRefund: '10.0000',
+      });
+      expect(await balanceOf(c)).toBe('0.0000');
+      const cashAfter = (await h.get(owner, `/cash-sessions/${sessionId}`).expect(200)).body.cash
+        .expected as string;
+      expect(Number(cashBefore) - Number(cashAfter)).toBe(10);
+      expect(await stockOf(v)).toBe('50.000');
+      // Une vente avec retours ne peut plus être annulée.
+      const v2 = await h
+        .post(owner, `/sales/${s.body.id}/void`, { reason: 'trop tard' })
+        .expect(409);
+      expect(v2.body.error.code).toBe('sale_has_returns');
+      const ledger = await h.get(owner, `/customers/${c}/ledger`).expect(200);
+      expect(ledger.body.items.map((e: { type: string }) => e.type).sort()).toEqual([
+        'return_credit',
+        'return_credit',
+        'sale_credit',
       ]);
     });
 

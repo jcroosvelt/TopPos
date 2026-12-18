@@ -105,8 +105,9 @@ FakeApi api({
       ]);
     }
     if (path.endsWith('/sales/s1')) return jsonResponse(200, receiptJson());
-    if (path.endsWith('/sales/s1/returns'))
+    if (path.endsWith('/sales/s1/returns')) {
       return jsonResponse(201, {'id': 'r1'});
+    }
     if (path.endsWith('/sales')) return jsonResponse(200, {'items': []});
     return jsonResponse(404, errorJson(404, 'not_found'));
   });

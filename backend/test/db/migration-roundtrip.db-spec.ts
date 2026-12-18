@@ -37,6 +37,7 @@ describe('Migrations versionnées', () => {
 
       // Retours arrière dans l'ordre inverse des migrations.
       for (const name of [
+        '20261224000000_credit_sale_returns',
         '20261223000000_customers_purchases_finance',
         '20261222000000_offline_sync',
         '20261221000000_cash_and_sales',

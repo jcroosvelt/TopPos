@@ -220,7 +220,7 @@ class ReceiptPage extends ConsumerWidget {
                   label: const Text('Imprimer le reçu'),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                if (canRefund && !r.isVoided && !r.isLocal && !r.hasCredit)
+                if (canRefund && !r.isVoided && !r.isLocal)
                   OutlinedButton.icon(
                     onPressed: () => _return(context, ref, r),
                     icon: const Icon(Icons.assignment_return_outlined),

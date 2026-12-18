@@ -658,16 +658,13 @@ export class SalesService {
           'Cette Idempotency-Key a déjà servi pour une autre opération.',
         );
       }
-      return this.presentReturn(prior, true);
+      const earlier = await tx.customerLedgerEntry.findFirst({
+        where: { tenantId, saleId: sale.id, type: 'return_credit', note: `retour ${prior.number}` },
+      });
+      return this.presentReturn(prior, true, dec(earlier?.amount ?? 0).neg());
     }
 
     if (sale.status === 'voided') throw conflict('sale_voided', 'Cette vente est annulée.');
-    if (sale.creditAmount.gt(0)) {
-      throw fail(
-        'credit_sale_return_unsupported',
-        "Le retour sur une vente à crédit n'est pas encore pris en charge : annulez la vente.",
-      );
-    }
     const method = await tx.paymentMethod.findFirst({
       where: { id: dto.refundMethodId, tenantId },
     });
@@ -723,14 +720,29 @@ export class SalesService {
       throw fail('refund_exceeds_paid', 'Le remboursement dépasse le montant encaissé.');
     }
 
+    // Vente à crédit : la valeur retournée réduit d'abord la créance restante du client ;
+    // seul le reste est remboursé. Verrou client : deux retours simultanés ne comptent pas deux fois.
+    let creditReduction = dec(0);
+    if (sale.creditAmount.gt(0) && sale.customerId) {
+      await tx.$queryRaw`SELECT id FROM customers WHERE id = ${sale.customerId}::uuid
+        AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+      const applied = await tx.customerLedgerEntry.aggregate({
+        where: { tenantId, saleId: sale.id, type: 'return_credit' },
+        _sum: { amount: true },
+      });
+      const remaining = sale.creditAmount.plus(dec(applied._sum.amount ?? 0));
+      creditReduction = remaining.gt(0) ? Prisma.Decimal.min(remaining, refundTotal) : dec(0);
+    }
+    const cashOut = refundTotal.minus(creditReduction);
+
     const branch = sale.branch;
     let session = await this.cash.findOpenFor(tx, auth, sale.branchId);
-    if (method.kind === 'cash') {
+    if (method.kind === 'cash' && cashOut.gt(0)) {
       if (!session) {
         throw conflict('no_open_session', 'Ouvrez votre caisse pour rembourser en espèces.');
       }
       const report = await this.cash.report(auth, session.id);
-      if (dec(report.cash.expected).lt(refundTotal)) {
+      if (dec(report.cash.expected).lt(cashOut)) {
         throw conflict(
           'insufficient_cash',
           'Espèces insuffisantes en caisse pour ce remboursement.',
@@ -777,13 +789,26 @@ export class SalesService {
         reason: dto.reason.trim(),
       });
     }
-    if (method.kind === 'cash' && session) {
+    if (creditReduction.gt(0) && sale.customerId) {
+      await tx.customerLedgerEntry.create({
+        data: {
+          tenantId,
+          customerId: sale.customerId,
+          type: 'return_credit',
+          amount: creditReduction.neg(),
+          saleId: sale.id,
+          note: `retour ${number}`,
+          actorUserId: auth.userId,
+        },
+      });
+    }
+    if (method.kind === 'cash' && session && cashOut.gt(0)) {
       await tx.cashMovement.create({
         data: {
           tenantId,
           sessionId: session.id,
           type: 'refund',
-          amount: refundTotal.neg(),
+          amount: cashOut.neg(),
           saleId: sale.id,
           returnId: ret.id,
           reason: `retour ${number}`,
@@ -802,6 +827,7 @@ export class SalesService {
       after: {
         returnNumber: number,
         refundTotal: money(refundTotal),
+        creditReduction: money(creditReduction),
         method: method.code,
         reason: dto.reason.trim(),
       },
@@ -812,14 +838,19 @@ export class SalesService {
         lines: await tx.saleReturnLine.findMany({ where: { tenantId, returnId: ret.id } }),
       },
       false,
+      creditReduction,
     );
   }
 
   private presentReturn(
     r: Prisma.SaleReturnGetPayload<{ include: { lines: true } }>,
     replayed: boolean,
+    creditReduction: Prisma.Decimal,
   ) {
     return {
+      // Part de la valeur retournée qui a réduit la créance du client (vente à crédit) ; le reste est remboursé.
+      creditReduction: money(creditReduction),
+      cashRefund: money(r.refundTotal.minus(creditReduction)),
       id: r.id,
       saleId: r.saleId,
       number: r.number,
