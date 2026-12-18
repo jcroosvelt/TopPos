@@ -1,6 +1,7 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:toppos/app/app.dart';
@@ -8,11 +9,14 @@ import 'package:toppos/core/auth/token_store.dart';
 import 'package:toppos/core/config/app_config.dart';
 import 'package:toppos/features/auth/presentation/auth_controller.dart';
 import 'package:toppos/features/catalog/domain/catalog_models.dart';
+import 'package:toppos/core/offline/outbox.dart';
+import 'package:toppos/features/offline/presentation/sync_controller.dart';
 import 'package:toppos/features/sales/domain/money.dart';
 import 'package:toppos/features/sales/presentation/sales_providers.dart';
 import 'package:toppos/features/system_status/presentation/system_status_providers.dart';
 
 import '../../support/fake_api.dart';
+import '../../support/fake_sync_server.dart';
 
 Map<String, dynamic> receiptJson() => {
   'id': 's1',
@@ -45,10 +49,11 @@ Map<String, dynamic> receiptJson() => {
   ],
 };
 
-FakeApi api({int failSalesFirst = 0}) {
-  var salesPosts = 0;
+FakeApi api({FakeSyncServer? server}) {
+  final sync = server ?? FakeSyncServer();
   return FakeApi((r, i) {
     final path = r.url.path;
+    if (path.contains('/sync/')) return sync.handle(r);
     if (path.endsWith('/auth/refresh')) {
       final s = sessionJson();
       (s['profile'] as Map<String, dynamic>)['permissions'] = [
@@ -59,6 +64,7 @@ FakeApi api({int failSalesFirst = 0}) {
       ];
       return jsonResponse(200, s);
     }
+    if (!sync.online) throw http.ClientException('hors ligne');
     if (path.endsWith('/cash-sessions/current')) {
       return jsonResponse(200, {
         'session': {
@@ -79,40 +85,6 @@ FakeApi api({int failSalesFirst = 0}) {
           'isActive': true,
         },
       ]);
-    }
-    if (path.endsWith('/products')) {
-      return jsonResponse(200, {
-        'items': [
-          {
-            'id': 'p1',
-            'name': 'Savon',
-            'unit': {'id': 'u1', 'code': 'pce', 'allowDecimal': false},
-            'trackStock': true,
-            'isActive': true,
-            'taxRate': '10.0000',
-            'variants': [
-              {
-                'id': 'v1',
-                'name': null,
-                'sku': 'SAV',
-                'barcodes': [],
-                'salePrice': '10.5000',
-                'costPrice': null,
-                'minStock': '0.000',
-                'promoPrice': null,
-                'wholesalePrice': null,
-              },
-            ],
-          },
-        ],
-      });
-    }
-    if (path.endsWith('/sales') && r.method == 'POST') {
-      salesPosts++;
-      if (salesPosts <= failSalesFirst) {
-        return jsonResponse(409, errorJson(409, 'insufficient_stock'));
-      }
-      return jsonResponse(201, receiptJson());
     }
     if (path.endsWith('/sales/s1')) return jsonResponse(200, receiptJson());
     if (path.endsWith('/sales')) return jsonResponse(200, {'items': []});
@@ -139,9 +111,16 @@ void tall(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Future<void> addSavonAndPay(WidgetTester tester) async {
+Future<void> openPos(WidgetTester tester) async {
   await tester.tap(find.text('Vente (caisse)'));
   await tester.pumpAndSettle();
+}
+
+Future<void> addSavonAndPay(
+  WidgetTester tester, {
+  bool alreadyInPos = false,
+}) async {
+  if (!alreadyInPos) await openPos(tester);
   await tester.enterText(find.byType(TextField).first, 'Savon');
   await tester.testTextInput.receiveAction(TextInputAction.search);
   await tester.pumpAndSettle();
@@ -197,70 +176,112 @@ void main() {
     expect(container.read(cartProvider).totalCents, 400);
   });
 
-  testWidgets('vente complète : panier, total estimé, paiement, reçu', (
-    tester,
-  ) async {
-    tall(tester);
-    final fake = api();
-    await tester.pumpWidget(app(fake));
-    await tester.pumpAndSettle();
-    await addSavonAndPay(tester);
-    expect(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Encaisser 11.55'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Valider la vente'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'vente complète : enregistrée localement puis confirmée par le serveur',
+    (tester) async {
+      tall(tester);
+      final server = FakeSyncServer();
+      final fake = api(server: server);
+      await tester.pumpWidget(app(fake));
+      await tester.pumpAndSettle();
+      await addSavonAndPay(tester);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Encaisser 11.55'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Valider la vente'));
+      await tester.pumpAndSettle();
 
-    final post = fake.requests.firstWhere(
-      (r) => r.method == 'POST' && r.url.path.endsWith('/sales'),
-    );
-    expect(post.headers['Idempotency-Key'], isNotEmpty);
-    final body = jsonDecode(post.body) as Map<String, dynamic>;
-    expect(body.containsKey('tenantId'), isFalse);
-    expect(body.containsKey('total'), isFalse); // le serveur seul calcule
-    final line = (body['lines'] as List).single as Map<String, dynamic>;
-    expect(line['quantity'], '1'); // chaîne
-    final pay = (body['payments'] as List).single as Map<String, dynamic>;
-    expect(pay, {'methodId': 'pm1', 'amount': '11.55'});
-    expect(find.text('Reçu'), findsOneWidget);
-    expect(find.text('Acme'), findsOneWidget);
-    expect(find.textContaining('V-PRI-000001'), findsOneWidget);
-  });
+      // Une seule opération envoyée, avec identifiant stable et sans total ni tenant.
+      expect(server.pushCount, 1);
+      final op =
+          (server.pushedBodies.single['operations'] as List).single
+              as Map<String, dynamic>;
+      expect(op['id'], matches(RegExp(r'^[A-Za-z0-9._:-]{8,64}$')));
+      expect(op['type'], 'sale.create');
+      expect(op['schemaVersion'], 1);
+      final payload = op['payload'] as Map<String, dynamic>;
+      expect(payload.containsKey('tenantId'), isFalse);
+      expect(payload.containsKey('total'), isFalse); // le serveur seul calcule
+      final line = (payload['lines'] as List).single as Map<String, dynamic>;
+      expect(line['quantity'], '1'); // chaîne
+      expect((payload['payments'] as List).single, {
+        'methodId': 'pm1',
+        'amount': '11.55',
+      });
+      // Reçu officiel du serveur (la vente est confirmée), pas de bandeau « en attente ».
+      expect(find.text('Reçu'), findsOneWidget);
+      expect(find.text('Acme'), findsOneWidget);
+      expect(find.textContaining('V-PRI-000001'), findsOneWidget);
+      expect(
+        find.textContaining('En attente de synchronisation'),
+        findsNothing,
+      );
+    },
+  );
 
-  testWidgets('échec puis nouvel essai : même clé d\'idempotence', (
-    tester,
-  ) async {
-    tall(tester);
-    final fake = api(failSalesFirst: 1);
-    await tester.pumpWidget(app(fake));
-    await tester.pumpAndSettle();
-    await addSavonAndPay(tester);
-    await tester.tap(find.text('Valider la vente'));
-    await tester.pumpAndSettle();
-    expect(find.text('Stock insuffisant pour cette sortie.'), findsOneWidget);
-    await tester.tap(find.text('Valider la vente'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'hors ligne : la vente est enregistrée, le reçu est provisoire, puis confirmé au retour du réseau',
+    (tester) async {
+      tall(tester);
+      final server = FakeSyncServer();
+      final fake = api(server: server);
+      await tester.pumpWidget(app(fake));
+      await tester
+          .pumpAndSettle(); // première synchronisation : catalogue en cache
+      expect(find.byKey(const Key('sync-chip')), findsWidgets);
 
-    final posts = fake.requests
-        .where((r) => r.method == 'POST' && r.url.path.endsWith('/sales'))
-        .toList();
-    expect(posts, hasLength(2));
-    expect(
-      posts[0].headers['Idempotency-Key'],
-      posts[1].headers['Idempotency-Key'],
-    );
-    expect(find.text('Reçu'), findsOneWidget);
-  });
+      await openPos(tester); // caisse ouverte en ligne : elle est mise en cache
+      server.online = false; // le réseau tombe
+      await addSavonAndPay(tester, alreadyInPos: true);
+      await tester.tap(find.text('Valider la vente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reçu'), findsOneWidget);
+      expect(
+        find.textContaining('En attente de synchronisation'),
+        findsWidgets,
+      );
+      expect(find.textContaining('LOCAL-'), findsOneWidget);
+      expect(find.text('Annuler la vente'), findsNothing);
+      expect(
+        find.textContaining('Hors ligne'),
+        findsWidgets,
+      ); // indicateur d'état
+
+      // Rien n'a atteint le serveur ; l'opération attend dans la file avec son identifiant.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      );
+      final outbox = container.read(outboxRepositoryProvider).requireValue;
+      final queued = (await tester.runAsync(outbox.all))!;
+      expect(queued.single.status, OpStatus.pending);
+      expect(server.pushedBodies, isEmpty);
+      final firstId = queued.single.id;
+
+      // Le réseau revient : la même opération (même identifiant) est confirmée.
+      server.online = true;
+      unawaited(container.read(syncControllerProvider.notifier).syncNow());
+      await tester.pumpAndSettle();
+      expect(server.pushedBodies, hasLength(1));
+      expect(server.accepted.keys.single, firstId);
+      expect(find.textContaining('V-PRI-000001'), findsOneWidget);
+      expect(
+        find.textContaining('En attente de synchronisation'),
+        findsNothing,
+      );
+    },
+  );
 
   testWidgets('montant insuffisant refusé côté client, sans appel réseau', (
     tester,
   ) async {
     tall(tester);
-    final fake = api();
+    final server = FakeSyncServer();
+    final fake = api(server: server);
     await tester.pumpWidget(app(fake));
     await tester.pumpAndSettle();
     await addSavonAndPay(tester);
@@ -270,6 +291,6 @@ void main() {
     await tester.tap(find.text('Valider la vente'));
     await tester.pumpAndSettle();
     expect(find.text('Le montant encaissé est insuffisant.'), findsOneWidget);
-    expect(fake.count('POST', '/sales'), 0);
+    expect(server.pushCount, 0);
   });
 }

@@ -127,6 +127,10 @@ class SaleSummary {
   final DateTime createdAt;
 
   bool get isVoided => status == 'voided';
+
+  /// Vente locale pas encore confirmée (`pending`, `needs_review`, `failed`).
+  bool get isPending =>
+      status == 'pending' || status == 'needs_review' || status == 'failed';
 }
 
 class ReceiptLine {
@@ -188,6 +192,8 @@ class Receipt {
     required this.payments,
     required this.hasReturns,
     this.voidReason,
+    this.syncState,
+    this.syncMessage,
   });
 
   factory Receipt.fromJson(Map<String, dynamic> j) => Receipt(
@@ -207,6 +213,8 @@ class Receipt {
     tendered: j['tendered'] as String,
     changeGiven: j['changeGiven'] as String,
     voidReason: j['voidReason'] as String?,
+    syncState: j['syncState'] as String?,
+    syncMessage: j['syncMessage'] as String?,
     hasReturns: (j['returns'] as List<dynamic>).isNotEmpty,
     lines: [
       for (final l in j['lines'] as List<dynamic>)
@@ -234,10 +242,15 @@ class Receipt {
   final String changeGiven;
   final String? voidReason;
   final bool hasReturns;
+
+  /// Vente faite hors ligne pas encore confirmée : `pending`, `needs_review`, `failed`.
+  final String? syncState;
+  final String? syncMessage;
   final List<ReceiptLine> lines;
   final List<ReceiptPayment> payments;
 
   bool get isVoided => status == 'voided';
+  bool get isLocal => syncState != null;
 }
 
 /// Ligne du panier (côté client). Le serveur recalcule tout à l'enregistrement.

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/token_store.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/offline/local_db_provider.dart';
 import '../../system_status/presentation/system_status_providers.dart';
 import '../data/auth_repository.dart';
 import '../domain/auth_models.dart';
@@ -56,6 +57,10 @@ final authControllerProvider = NotifierProvider<AuthController, AuthState>(
 
 class AuthController extends Notifier<AuthState> {
   Future<String?>? _renewing;
+  Future<void> _caching = Future.value();
+
+  /// Terminé quand le profil est en cache et les caches d'une autre entreprise purgés.
+  Future<void> get cacheSettled => _caching;
 
   TokenStore get _store => ref.read(tokenStoreProvider);
   AuthRepository get _repo => ref.read(authRepositoryProvider);
@@ -73,7 +78,26 @@ class AuthController extends Notifier<AuthState> {
     }
     final access = await renewAccess();
     if (access == null && state is AuthUnknown) {
-      state = const Unauthenticated();
+      // Réseau coupé (le jeton n'a pas été refusé) : on reprend la session avec le
+      // dernier profil connu pour que la caisse reste utilisable hors ligne.
+      final cached = await _cachedProfile();
+      if (cached != null && await _store.readRefreshToken() != null) {
+        state = Authenticated(cached);
+      } else {
+        state = const Unauthenticated();
+      }
+    }
+  }
+
+  Future<UserProfile?> _cachedProfile() async {
+    try {
+      final db = await ref.read(localDbProvider.future);
+      final j = await db.getMeta<Map<String, Object?>>('profile');
+      if (j == null) return null;
+      final p = UserProfile.fromJson(Map<String, dynamic>.from(j));
+      return p.mustChangePassword ? null : p;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -143,12 +167,34 @@ class AuthController extends Notifier<AuthState> {
     _api.accessToken = tokens.accessToken;
     await _store.writeRefreshToken(tokens.refreshToken);
     if (tokens.deviceId != null) await _store.writeDeviceId(tokens.deviceId!);
+    // Le cache local ne retarde jamais l'ouverture de session ; la synchronisation
+    // attend [cacheSettled] avant de toucher au catalogue (changement d'entreprise).
+    _caching = _cacheProfile(tokens.profile);
     state = Authenticated(tokens.profile);
+  }
+
+  Future<void> _cacheProfile(UserProfile profile) async {
+    try {
+      final db = await ref.read(localDbProvider.future);
+      final previous = await db.getMeta<String>('tenantId');
+      if (previous != null && previous != profile.tenantId) {
+        await db
+            .clearCatalog(); // autre entreprise : jamais de mélange de caches
+      }
+      await db.setMeta('tenantId', profile.tenantId);
+      await db.setMeta('profile', profile.toJson());
+    } catch (_) {
+      // Le cache est un confort : sa panne ne doit pas empêcher de se connecter.
+    }
   }
 
   Future<void> _drop() async {
     _api.accessToken = null;
     await _store.clearRefreshToken();
+    try {
+      // Le profil est effacé ; la file d'envoi, elle, est conservée (ventes non confirmées).
+      await (await ref.read(localDbProvider.future)).removeMeta('profile');
+    } catch (_) {}
     state = const Unauthenticated();
   }
 }

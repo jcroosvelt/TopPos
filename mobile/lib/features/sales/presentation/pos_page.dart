@@ -10,6 +10,9 @@ import '../../../app/theme/brand_colors.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
+import '../../../core/offline/local_db_provider.dart';
+import '../../../core/offline/sync_service.dart';
+import '../../offline/presentation/sync_controller.dart';
 import '../domain/money.dart';
 import '../domain/sales_models.dart';
 import 'sales_providers.dart';
@@ -31,24 +34,79 @@ final _posCategoryProvider = NotifierProvider<_PosCategory, String?>(
   _PosCategory.new,
 );
 
-final _posCategoriesProvider = FutureProvider.autoDispose<List<Category>>(
-  (ref) => ref.watch(catalogRepositoryProvider).categories(),
-);
+/// Catégories et articles viennent du cache local (rempli par la synchronisation) :
+/// la caisse reste utilisable sans réseau. Si le cache est vide (premier lancement),
+/// une synchronisation est tentée, puis l'API directe en dernier recours.
+final _posCategoriesProvider = FutureProvider.autoDispose<List<Category>>((
+  ref,
+) async {
+  ref.watch(syncControllerProvider.select((s) => s.revision));
+  final db = await ref.watch(localDbProvider.future);
+  final rows = await db.categoryRows();
+  if (rows.isEmpty) return const [];
+  return [
+    for (final c in rows)
+      if (c['isActive'] != false) Category.fromJson(c),
+  ];
+});
+
+/// Stock local indicatif par variante (hors ligne : dernier état connu − ventes locales).
+final _posBalancesProvider = FutureProvider.autoDispose<Map<String, String>>((
+  ref,
+) async {
+  ref.watch(syncControllerProvider.select((s) => s.revision));
+  final dbFuture = ref.watch(localDbProvider.future);
+  return (await dbFuture).balanceMap();
+});
 
 final _posProductsProvider = FutureProvider.autoDispose<List<Product>>((
   ref,
 ) async {
-  final list = await ref
-      .watch(catalogRepositoryProvider)
-      .products(
-        query: ref.watch(_posQueryProvider),
-        categoryId: ref.watch(_posCategoryProvider),
-      );
-  return [
-    for (final p in list)
-      if (p.isActive) p,
-  ];
+  ref.watch(syncControllerProvider.select((s) => s.revision));
+  final dbFuture = ref.watch(localDbProvider.future);
+  final sync = ref.read(syncControllerProvider.notifier);
+  final catalog = ref.watch(catalogRepositoryProvider);
+  final query = ref.watch(_posQueryProvider).toLowerCase();
+  final category = ref.watch(_posCategoryProvider);
+  final db = await dbFuture;
+  var rows = await db.productRows();
+  if (rows.isEmpty) {
+    await sync.syncNow();
+    rows = await db.productRows();
+  }
+  if (rows.isEmpty) {
+    // Jamais synchronisé : API directe (lève l'erreur réseau lisible si hors ligne).
+    final list = await catalog.products(query: query, categoryId: category);
+    return [
+      for (final p in list)
+        if (p.isActive) p,
+    ];
+  }
+  final out = <Product>[];
+  for (final r in rows) {
+    if (r['isActive'] == false) continue;
+    if (category != null && r['categoryId'] != category) continue;
+    final variants = [
+      for (final v in (r['variants'] as List<dynamic>))
+        if ((v as Map<String, dynamic>)['isActive'] != false) v,
+    ];
+    if (variants.isEmpty) continue;
+    final p = Product.fromJson({...r, 'variants': variants});
+    if (query.isNotEmpty && !_matches(p, query)) continue;
+    out.add(p);
+  }
+  out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  return out;
 });
+
+bool _matches(Product p, String q) =>
+    p.name.toLowerCase().contains(q) ||
+    p.variants.any(
+      (v) =>
+          v.sku.toLowerCase().contains(q) ||
+          (v.name ?? '').toLowerCase().contains(q) ||
+          v.barcodes.any((b) => b.toLowerCase().contains(q)),
+    );
 
 /// Écran de caisse : catalogue en grille, panier « commande en cours », encaissement.
 class PosPage extends ConsumerStatefulWidget {
@@ -298,6 +356,15 @@ class _ProductTile extends ConsumerWidget {
   final Product product;
   final Variant variant;
 
+  /// Stock indicatif (cache local) ; rien si l'article n'est pas suivi ou inconnu.
+  String? _stockLabel(WidgetRef ref) {
+    if (!product.trackStock) return null;
+    final q = ref.watch(_posBalancesProvider).asData?.value[variant.id];
+    return q == null
+        ? null
+        : 'Stock ≈ ${q.replaceFirst(RegExp(r'\.?0+$'), '')}';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = variant.name == null || variant.name!.isEmpty
@@ -343,7 +410,10 @@ class _ProductTile extends ConsumerWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              Text(variant.sku, style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                _stockLabel(ref) ?? variant.sku,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               const Spacer(),
               Row(
                 children: [
@@ -699,16 +769,33 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
     });
     try {
       final key = ref.read(cartProvider.notifier).keyForAttempt();
-      final receipt = await ref
-          .read(salesRepositoryProvider)
-          .createSale(
-            idempotencyKey: key,
-            lines: cart.lines,
-            payments: [
-              for (var i = 0; i < _rows.length; i++)
-                (methodId: _rows[i].methodId, amount: formatCents(cents[i]!)),
-            ],
-          );
+      final profile = profileOf(ref)!;
+      final session = await ref.read(currentSessionProvider.future);
+      final receipt = await (await ref.read(localSalesProvider.future)).create(
+        opId: key,
+        identity: SyncIdentity(
+          tenantId: profile.tenantId,
+          userId: profile.userId,
+          branchId: profile.branchId ?? session?.branchId,
+        ),
+        cashierName: profile.fullName,
+        branchId: session?.branchId,
+        lines: cart.lines,
+        payments: [
+          for (var i = 0; i < _rows.length; i++)
+            (methodId: _rows[i].methodId, amount: formatCents(cents[i]!)),
+        ],
+        methodNames: {for (final m in widget.methods) m.id: m.name},
+      );
+      final sync = ref.read(syncControllerProvider.notifier);
+      unawaited(sync.refreshCounts());
+      // La vente est déjà enregistrée localement : on laisse quelques secondes au
+      // réseau pour la confirmer, sans jamais bloquer le caissier au-delà.
+      try {
+        await sync.syncNow().timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        // La synchronisation continue en arrière-plan.
+      }
       if (mounted) Navigator.pop(context, receipt);
     } catch (e) {
       if (mounted) {

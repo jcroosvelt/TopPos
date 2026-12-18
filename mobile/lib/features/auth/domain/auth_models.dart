@@ -28,6 +28,16 @@ class UserProfile {
     );
   }
 
+  /// Même forme que la réponse de l'API (cache du profil pour la reprise hors ligne).
+  Map<String, dynamic> toJson() => {
+    'user': {'id': userId, 'email': email, 'fullName': fullName},
+    'tenantId': tenantId,
+    'role': {'id': roleCode, 'code': roleCode},
+    'branchId': branchId,
+    'permissions': permissions.toList(),
+    'mustChangePassword': mustChangePassword,
+  };
+
   final String userId;
   final String email;
   final String fullName;

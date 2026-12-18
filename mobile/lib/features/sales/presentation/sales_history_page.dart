@@ -6,6 +6,7 @@ import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../catalog/presentation/products_page.dart';
+import '../domain/sales_models.dart';
 import 'sales_providers.dart';
 
 /// Historique des ventes.
@@ -60,6 +61,8 @@ class SalesHistoryPage extends ConsumerWidget {
                                   child: Icon(
                                     list[i].isVoided
                                         ? Icons.block
+                                        : list[i].isPending
+                                        ? Icons.schedule
                                         : Icons.check,
                                   ),
                                 ),
@@ -88,6 +91,16 @@ class SalesHistoryPage extends ConsumerWidget {
                                             : null,
                                       ),
                                     ),
+                                    if (list[i].isPending)
+                                      Text(
+                                        _pendingLabel(list[i].status),
+                                        style: TextStyle(
+                                          color: list[i].status == 'pending'
+                                              ? const Color(0xFF9A3A00)
+                                              : BrandColors.error,
+                                          fontSize: 12,
+                                        ),
+                                      ),
                                     if (list[i].isVoided)
                                       const Text(
                                         'Annulée',
@@ -157,6 +170,7 @@ class ReceiptPage extends ConsumerWidget {
                           'Caissier : ${r.cashierName}',
                           textAlign: TextAlign.center,
                         ),
+                        if (r.isLocal) _SyncBanner(receipt: r),
                         if (r.isVoided)
                           Padding(
                             padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -191,7 +205,7 @@ class ReceiptPage extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                if (canVoid && !r.isVoided && !r.hasReturns)
+                if (canVoid && !r.isVoided && !r.hasReturns && !r.isLocal)
                   OutlinedButton.icon(
                     onPressed: () => _void(context, ref),
                     icon: const Icon(Icons.cancel_outlined),
@@ -252,5 +266,49 @@ class ReceiptPage extends ConsumerWidget {
             .showSnackBar(SnackBar(content: Text(errorText(e))));
       }
     }
+  }
+}
+
+String _pendingLabel(String status) => switch (status) {
+  'needs_review' => 'À vérifier',
+  'failed' => 'Échec',
+  _ => 'En attente de synchronisation',
+};
+
+/// Bandeau d'état d'une vente enregistrée localement et pas encore confirmée.
+class _SyncBanner extends StatelessWidget {
+  const _SyncBanner({required this.receipt});
+
+  final Receipt receipt;
+
+  @override
+  Widget build(BuildContext context) {
+    final (text, color) = switch (receipt.syncState) {
+      'needs_review' => (
+        'À vérifier : le serveur n\'a pas pu enregistrer cette vente '
+            '(${receipt.syncMessage ?? 'conflit'}). Elle est conservée.',
+        BrandColors.error,
+      ),
+      'failed' => (
+        'Échec de synchronisation (${receipt.syncMessage ?? 'erreur'}). '
+            'La vente est conservée sur cet appareil.',
+        BrandColors.error,
+      ),
+      _ => (
+        'En attente de synchronisation — numéro provisoire, '
+            'le numéro officiel sera attribué par le serveur.',
+        BrandColors.orange,
+      ),
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color),
+      ),
+      child: Text(text, textAlign: TextAlign.center),
+    );
   }
 }

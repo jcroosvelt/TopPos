@@ -9,6 +9,7 @@ import '../features/auth/presentation/login_page.dart';
 import '../features/catalog/presentation/product_form_page.dart';
 import '../features/catalog/presentation/products_page.dart';
 import '../features/catalog/presentation/stock_page.dart';
+import '../features/offline/presentation/sync_page.dart';
 import '../features/sales/presentation/cash_page.dart';
 import '../features/sales/presentation/pos_page.dart';
 import '../features/sales/presentation/sales_history_page.dart';
@@ -24,6 +25,7 @@ abstract final class AppRoutes {
   static const pos = '/pos';
   static const cash = '/cash';
   static const sales = '/sales';
+  static const sync = '/sync';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
@@ -79,6 +81,10 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.cash,
         builder: (context, state) => const CashPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.sync,
+        builder: (context, state) => const SyncPage(),
       ),
       GoRoute(
         path: AppRoutes.sales,

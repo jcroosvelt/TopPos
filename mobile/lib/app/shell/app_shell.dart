@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/auth/domain/auth_models.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/auth/presentation/brand_logo.dart';
+import '../../features/offline/presentation/sync_widgets.dart';
 import '../theme/app_theme.dart';
 import '../theme/brand_colors.dart';
 
@@ -40,6 +41,7 @@ const _items = [
     'products.view',
   ),
   _NavItem('Stock', Icons.warehouse_outlined, '/stock', 'inventory.view'),
+  _NavItem('Synchronisation', Icons.sync, '/sync'),
 ];
 
 /// Cadre commun des écrans de travail : barre latérale sur grand écran,
@@ -97,7 +99,14 @@ class AppShell extends ConsumerWidget {
         leading: showBack && context.canPop()
             ? BackButton(onPressed: () => context.pop())
             : null,
-        actions: actions,
+        actions: [
+          if (profile != null)
+            const Padding(
+              padding: EdgeInsets.only(right: AppSpacing.sm),
+              child: SyncStatusChip(),
+            ),
+          ...actions,
+        ],
       ),
       drawer: Drawer(child: SafeArea(child: nav)),
       body: child,
@@ -122,35 +131,49 @@ class _TopBar extends StatelessWidget {
       color: Colors.white,
       height: 72,
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      child: Row(
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
-          const Spacer(),
-          ...actions,
-          if (profile != null) ...[
-            const SizedBox(width: AppSpacing.md),
-            CircleAvatar(
-              backgroundColor: BrandColors.blue,
-              foregroundColor: Colors.white,
-              child: Text(_initials(profile!.fullName)),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  profile!.fullName,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final showName = box.maxWidth > 820;
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                Text(
-                  profile!.roleCode,
-                  style: Theme.of(context).textTheme.bodySmall,
+              ),
+              ...actions,
+              if (profile != null) ...[
+                const SizedBox(width: AppSpacing.md),
+                const Flexible(child: SyncStatusChip()),
+                const SizedBox(width: AppSpacing.md),
+                CircleAvatar(
+                  backgroundColor: BrandColors.blue,
+                  foregroundColor: Colors.white,
+                  child: Text(_initials(profile!.fullName)),
                 ),
+                if (showName) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        profile!.fullName,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        profile!.roleCode,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ],
               ],
-            ),
-          ],
-        ],
+            ],
+          );
+        },
       ),
     );
   }

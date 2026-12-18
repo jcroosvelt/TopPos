@@ -2,7 +2,12 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
+import '../../../core/offline/local_db_provider.dart';
+import '../../../core/offline/outbox.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../offline/data/local_sales.dart';
+import '../../offline/presentation/sync_controller.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../data/sales_repository.dart';
 import '../domain/money.dart';
@@ -12,26 +17,117 @@ final salesRepositoryProvider = Provider<SalesRepository>(
   (ref) => SalesRepository(ref.watch(apiClientProvider)),
 );
 
-final currentSessionProvider = FutureProvider.autoDispose<CashSession?>(
-  (ref) => ref.watch(salesRepositoryProvider).currentSession(),
-);
+/// Caisse ouverte. En ligne : la réponse du serveur est mise en cache ; sans réseau :
+/// la dernière caisse connue sert à vendre (l'ouverture, elle, exige le réseau).
+final currentSessionProvider = FutureProvider.autoDispose<CashSession?>((
+  ref,
+) async {
+  // Toutes les dépendances sont prises AVANT le premier `await` : après une pause,
+  // le provider (autoDispose) peut déjà être libéré et `ref` ne serait plus utilisable.
+  final repo = ref.watch(salesRepositoryProvider);
+  final sync = ref.read(syncControllerProvider.notifier);
+  final db = await ref.watch(localDbProvider.future);
+  try {
+    final s = await repo.currentSession();
+    if (s == null) {
+      await db.removeMeta('cashSession');
+    } else {
+      await db.setMeta('cashSession', {
+        'id': s.id,
+        'branchId': s.branchId,
+        'status': s.status,
+        'openingFloat': s.openingFloat,
+      });
+    }
+    sync.markOnline();
+    return s;
+  } on ApiException catch (e) {
+    if (!e.isNetwork) rethrow;
+    sync.markOffline();
+    final cached = await db.getMeta<Map<String, Object?>>('cashSession');
+    if (cached == null) rethrow;
+    return CashSession.fromJson(Map<String, dynamic>.from(cached));
+  }
+});
 
-final paymentMethodsProvider = FutureProvider.autoDispose<List<PaymentMethod>>(
-  (ref) => ref.watch(salesRepositoryProvider).paymentMethods(),
-);
+/// Moyens de paiement : serveur si joignable, sinon dernier cache de synchronisation.
+final paymentMethodsProvider = FutureProvider.autoDispose<List<PaymentMethod>>((
+  ref,
+) async {
+  final repo = ref.watch(salesRepositoryProvider);
+  final dbFuture = ref.watch(localDbProvider.future);
+  try {
+    return await repo.paymentMethods();
+  } on ApiException catch (e) {
+    if (!e.isNetwork) rethrow;
+    final db = await dbFuture;
+    final list = [
+      for (final r in await db.paymentMethodRows()) PaymentMethod.fromJson(r),
+    ].where((m) => m.isActive).toList();
+    if (list.isEmpty) rethrow;
+    return list;
+  }
+});
 
 final cashReportProvider = FutureProvider.autoDispose
     .family<CashReport, String>(
       (ref, id) => ref.watch(salesRepositoryProvider).report(id),
     );
 
-final salesHistoryProvider = FutureProvider.autoDispose<List<SaleSummary>>(
-  (ref) => ref.watch(salesRepositoryProvider).sales(),
-);
+/// Historique : ventes locales pas encore confirmées en tête, puis celles du serveur
+/// (si le serveur est injoignable, seules les ventes locales sont listées).
+final salesHistoryProvider = FutureProvider.autoDispose<List<SaleSummary>>((
+  ref,
+) async {
+  ref.watch(
+    syncControllerProvider.select(
+      (s) => (s.counts.pending, s.counts.failed, s.counts.needsReview),
+    ),
+  );
+  final repo = ref.watch(salesRepositoryProvider);
+  final salesFuture = ref.watch(localSalesProvider.future);
+  final local = await (await salesFuture).unsynced();
+  try {
+    final remote = await repo.sales();
+    return [...local, ...remote];
+  } on ApiException catch (e) {
+    if (!e.isNetwork || local.isEmpty) rethrow;
+    return local;
+  }
+});
 
-final receiptProvider = FutureProvider.autoDispose.family<Receipt, String>(
-  (ref, id) => ref.watch(salesRepositoryProvider).sale(id),
-);
+/// Reçu : un reçu `local-…` vient de la base locale tant que la vente n'est pas
+/// confirmée ; une fois synchronisée, c'est le reçu officiel du serveur.
+final receiptProvider = FutureProvider.autoDispose.family<Receipt, String>((
+  ref,
+  id,
+) async {
+  ref.watch(
+    syncControllerProvider.select(
+      (s) => (s.counts.pending, s.counts.failed, s.counts.needsReview),
+    ),
+  );
+  final repo = ref.watch(salesRepositoryProvider);
+  if (LocalSales.isLocalId(id)) {
+    final opId = LocalSales.opIdOf(id);
+    final outboxFuture = ref.watch(outboxRepositoryProvider.future);
+    final salesFuture = ref.watch(localSalesProvider.future);
+    final op = await (await outboxFuture).get(opId);
+    if (op != null && op.status == OpStatus.synced && op.saleId != null) {
+      return repo.sale(op.saleId!);
+    }
+    final r = await (await salesFuture).receipt(opId);
+    if (r == null) {
+      throw const ApiException(
+        statusCode: 404,
+        code: 'not_found',
+        message: 'Reçu introuvable.',
+      );
+    }
+    return r;
+  }
+  return repo.sale(id);
+});
 
 /// Clé d'idempotence : 32 caractères hexadécimaux aléatoires (motif accepté : `[A-Za-z0-9._:-]{8,128}`).
 String newIdempotencyKey() {
