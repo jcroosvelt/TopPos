@@ -18,6 +18,8 @@ export const PERMISSIONS = [
   'purchases.manage',
   'expenses.manage',
   'customers.manage',
+  'customers.view',
+  'sales.credit',
   'cash.manage',
   'reports.view',
   'users.manage',
@@ -70,6 +72,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'purchases.manage',
       'expenses.manage',
       'customers.manage',
+      'customers.view',
+      'sales.credit',
       'cash.manage',
       'reports.view',
       'devices.manage',
@@ -78,7 +82,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     code: 'cashier',
     name: 'Caissier',
-    permissions: ['sales.view', 'sales.create', 'products.view', 'cash.manage'],
+    permissions: ['sales.view', 'sales.create', 'products.view', 'customers.view', 'cash.manage'],
   },
   {
     code: 'storekeeper',
@@ -95,7 +99,13 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
   {
     code: 'accountant',
     name: 'Comptable',
-    permissions: ['sales.view', 'reports.view', 'expenses.manage', 'purchases.manage'],
+    permissions: [
+      'sales.view',
+      'reports.view',
+      'expenses.manage',
+      'purchases.manage',
+      'customers.view',
+    ],
   },
   { code: 'waiter', name: 'Serveur', permissions: ['sales.view', 'sales.create', 'products.view'] },
 ];
