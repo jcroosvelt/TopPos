@@ -7,6 +7,7 @@ import '../../../app/theme/brand_colors.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_providers.dart';
 import 'products_page.dart';
+import 'stock_count_view.dart';
 
 /// Soldes et alertes d'une succursale, avec saisie de mouvements (selon les permissions).
 class StockPage extends ConsumerStatefulWidget {
@@ -31,7 +32,7 @@ class _StockPageState extends ConsumerState<StockPage> {
     return AppShell(
       title: 'Stock',
       child: DefaultTabController(
-        length: 2,
+        length: 3,
         child: Scaffold(
           backgroundColor: Colors.transparent,
           appBar: AppBar(
@@ -43,6 +44,7 @@ class _StockPageState extends ConsumerState<StockPage> {
               tabs: [
                 Tab(text: 'Soldes'),
                 Tab(text: 'Alertes'),
+                Tab(text: 'Inventaire'),
               ],
             ),
           ),
@@ -78,6 +80,12 @@ class _StockPageState extends ConsumerState<StockPage> {
                                 profile?.can('inventory.adjust') ?? false,
                           ),
                           _Alerts(branchId: branchId),
+                          CountTab(
+                            key: ValueKey(branchId),
+                            branchId: branchId,
+                            canAdjust:
+                                profile?.can('inventory.adjust') ?? false,
+                          ),
                         ],
                       ),
               ),
@@ -111,9 +119,24 @@ class _Balances extends ConsumerWidget {
                 return ListTile(
                   title: Text(b.productName),
                   subtitle: Text('SKU ${b.sku}'),
-                  trailing: Text(
-                    b.quantity,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        b.quantity,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      IconButton(
+                        tooltip: 'Historique',
+                        icon: const Icon(Icons.history),
+                        onPressed: () => showMovementHistory(
+                          context,
+                          branchId: branchId,
+                          variantId: b.variantId,
+                          title: b.productName,
+                        ),
+                      ),
+                    ],
                   ),
                   onTap: canAdjust
                       ? () => showMovementDialog(
