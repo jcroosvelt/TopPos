@@ -36,3 +36,4 @@ ou décision du responsable, elle est rejouée explicitement. Aucun stock négat
   mais ne sont envoyées qu'avec une identité autorisée (procédure de récupération à définir en Phase 9).
 - Restauration de sauvegarde du serveur : détectée côté client par le recul de `serverTime` (rechargement du catalogue) ;
   la procédure de restauration elle-même est testée en Phase 9.
+- Rapports, tableau de bord, journal d'audit, paramètres (Phase 6) : **en ligne seulement** ; aucune donnée de rapport n'est conservée localement.

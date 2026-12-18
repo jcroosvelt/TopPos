@@ -49,3 +49,11 @@ fermée, compte, idempotence, bornes) ; comptes et dépenses (annulation unique,
 Flutter `test/features/phase5` + `sales_test.dart` : formatage des montants, modèles, vente à crédit hors ligne (reçu et opération
 avec `customerId`/`onCredit`), parcours clients/règlement avec clé d'idempotence, finances, menu selon les droits, POS (option
 absente sans `sales.credit`, client obligatoire, envoi).
+
+## Phase 6 — rapports et administration
+Backend `test/db/api-phase6.db-spec.ts` (14 tests, PostgreSQL réel) : totaux exacts sur un jeu de données chiffré (ventes, crédit,
+annulation, retour, dépense annulée, achat partiel) ; cohérence entre regroupements et avec `GET /finance/summary` ; CSV (BOM,
+neutralisation de `=`) ; permissions, restriction de succursale, validation des paramètres, isolation entre entreprises.
+Flutter `test/features/phase6` (6 tests) : modèles, chemins d'API, écran Rapports (alertes, tableau de bord, tableau, regroupement),
+menu selon les droits, journal d'audit, paramètres (PATCH avec `version`, sans devise ni `tenantId`).
+Non couvert : volumétrie, Neon réel, appareil réel.

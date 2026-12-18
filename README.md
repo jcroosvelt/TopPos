@@ -12,7 +12,7 @@ d'abord. Installation privée réalisée exclusivement par l'éditeur.
 | [`docs/`](docs) | Architecture, schéma, déploiement, sécurité, décisions (ADR) |
 
 Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](MASTERPROMPT_TOPPOS.md).
-État d'avancement : **Phase 5 — clients, crédit, achats, dépenses, trésorerie** terminée, en attente de validation (Phases 0 à 4 validées) (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md), [`docs/DECISIONS/ADR-008-clients-achats-finances.md`](docs/DECISIONS/ADR-008-clients-achats-finances.md)).
+État d'avancement : **Phase 6 — rapports et administration** terminée, en attente de validation (Phases 0 à 5 validées) (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md), [`docs/DECISIONS/ADR-009-rapports-administration.md`](docs/DECISIONS/ADR-009-rapports-administration.md)).
 
 ## Démarrage rapide
 

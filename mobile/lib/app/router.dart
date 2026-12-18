@@ -10,6 +10,9 @@ import '../features/catalog/presentation/product_form_page.dart';
 import '../features/customers/presentation/customer_detail_page.dart';
 import '../features/customers/presentation/customers_page.dart';
 import '../features/finance/presentation/finance_page.dart';
+import '../features/reports/presentation/audit_page.dart';
+import '../features/reports/presentation/reports_page.dart';
+import '../features/reports/presentation/settings_page.dart';
 import '../features/purchasing/presentation/purchase_form_page.dart';
 import '../features/purchasing/presentation/purchases_page.dart';
 import '../features/catalog/presentation/products_page.dart';
@@ -35,6 +38,9 @@ abstract final class AppRoutes {
   static const purchases = '/purchases';
   static const newPurchase = '/purchases/new';
   static const finance = '/finance';
+  static const reports = '/reports';
+  static const audit = '/audit';
+  static const settings = '/settings';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
@@ -124,6 +130,18 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.finance,
         builder: (context, state) => const FinancePage(),
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        builder: (context, state) => const ReportsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.audit,
+        builder: (context, state) => const AuditPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.settings,
+        builder: (context, state) => const SettingsPage(),
       ),
       GoRoute(
         path: AppRoutes.login,

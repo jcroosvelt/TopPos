@@ -1,5 +1,17 @@
 # Changelog
 
+## [Phase 6] — 2026-12-18 — Rapports et administration
+
+### Ajouté
+- **Backend** (lecture seule, **aucune migration**) : `GET /reports/{sales,returns,stock,purchases,expenses,debts,cash-sessions,dashboard}`,
+  `GET /notifications` (alertes calculées), export **CSV** (`format=csv`, neutralisation des formules). Voir ADR-009.
+- **Flutter** : écran Rapports (alertes, tableau de bord du jour, barres 7 jours, rapports détaillés avec regroupements et période,
+  copie CSV), Journal d'audit (lecture seule), Paramètres du commerce.
+- **Tests** : 14 tests d'intégration PostgreSQL réels (`api-phase6.db-spec.ts`), 6 tests Flutter.
+
+### Limites
+- PDF et XLSX non faits ; jour = jour UTC ; alertes sans historique ; rapports en ligne seulement ; pas de balance âgée.
+
 ## [Phase 5] — 2026-12-18 — Clients, crédit, achats, dépenses, trésorerie
 
 ### Ajouté

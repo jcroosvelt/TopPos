@@ -54,6 +54,14 @@ const _items = [
     '/finance',
     'reports.view',
   ),
+  _NavItem('Rapports', Icons.bar_chart_outlined, '/reports', 'reports.view'),
+  _NavItem('Audit', Icons.fact_check_outlined, '/audit', 'audit.view'),
+  _NavItem(
+    'Paramètres',
+    Icons.settings_outlined,
+    '/settings',
+    'settings.manage',
+  ),
   _NavItem('Synchronisation', Icons.sync, '/sync'),
 ];
 

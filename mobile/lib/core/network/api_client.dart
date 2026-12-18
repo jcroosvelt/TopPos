@@ -57,6 +57,26 @@ class ApiClient {
     return _decode(response);
   }
 
+  /// GET renvoyant le corps brut (export CSV). Même authentification et même gestion d'erreurs.
+  Future<String> getText(String path) async {
+    var response = await _once('GET', path, null, true, {'Accept': 'text/csv'});
+    if (response.statusCode == 401 && onUnauthorized != null) {
+      final renewed = await onUnauthorized!();
+      if (renewed != null) {
+        response = await _once('GET', path, null, true, {'Accept': 'text/csv'});
+      }
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return utf8.decode(response.bodyBytes);
+    }
+    _decode(response); // lève l'ApiException adaptée
+    throw ApiException(
+      statusCode: response.statusCode,
+      code: 'http_${response.statusCode}',
+      message: 'Erreur du serveur.',
+    );
+  }
+
   Future<http.Response> _once(
     String method,
     String path,

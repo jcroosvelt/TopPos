@@ -122,3 +122,25 @@ Détail et décisions : ADR-008. Montants en **chaînes décimales** ; `Idempote
 Codes : `customer_required`, `credit_not_allowed`, `credit_limit_exceeded`, `customer_inactive`, `credit_sale_return_unsupported`,
 `payment_exceeds_balance`, `payment_exceeds_due`, `payment_exceeds_total`, `nothing_due`, `account_required`, `account_inactive`,
 `account_currency_mismatch`, `account_name_taken`, `category_name_taken`, `expense_already_voided`, `duplicate_item`, `payment_required`.
+
+## Rapports et administration (Phase 6, lecture seule)
+
+Tous : `reports.view`, filtres `from`/`to` (jours UTC, bornes incluses), `branchId`, `format=json|csv`. Réponse commune :
+`{ title, currency, period, columns, rows, totals, truncated, notes }` (montants en chaînes décimales).
+
+| Route | Paramètres | Contenu |
+|---|---|---|
+| `GET /reports/sales` | `groupBy=day\|cashier\|branch\|product\|category\|payment` | ventes terminées ; paiements : encaissé − monnaie rendue |
+| `GET /reports/returns` | période | retours par jour (date du retour) |
+| `GET /reports/stock` | `branchId`, `lowOnly=true` | quantité, seuil, valeur au coût |
+| `GET /reports/purchases` | `groupBy=day\|supplier` | total, payé à ce jour, reste dû |
+| `GET /reports/expenses` | `groupBy=category\|day` | dépenses enregistrées (annulées exclues) |
+| `GET /reports/debts` | `kind=customers\|suppliers` | soldes dus (sans balance âgée) |
+| `GET /reports/cash-sessions` | période | sessions : ventes, fond, attendu/compté/écart |
+| `GET /reports/dashboard` | `date`, `branchId` | KPI du jour, 7 jours, top articles, stock bas, caisses ouvertes |
+| `GET /notifications` | — | alertes calculées (pas d'état lu/non lu) |
+| `GET /audit-logs` | `audit.view` | journal (existant) |
+| `GET/PATCH /business` | `settings.manage` pour PATCH | paramètres (existant) |
+
+Codes : `branch_forbidden` (403) ; paramètre invalide → 400.
+
