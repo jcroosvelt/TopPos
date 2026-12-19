@@ -216,6 +216,20 @@ class CartNotifier extends Notifier<CartState> {
 
   void clear() => state = const CartState();
 
+  /// Met le panier courant de côté et repart sur une vente vide.
+  void holdCurrent() {
+    ref.read(heldCartsProvider.notifier).hold(state.lines);
+    state = const CartState();
+  }
+
+  /// Reprend un panier en attente ; le panier courant non vide est mis en attente à sa place.
+  void resume(int index) {
+    final current = state.lines;
+    final held = ref.read(heldCartsProvider.notifier).take(index);
+    if (current.isNotEmpty) ref.read(heldCartsProvider.notifier).hold(current);
+    state = CartState(lines: held.lines);
+  }
+
   // Tout changement de contenu invalide la clé : ce n'est plus la même vente.
   void _set(List<CartLine> lines) => state = CartState(lines: lines);
 
@@ -225,6 +239,38 @@ class CartNotifier extends Notifier<CartState> {
     return frac == '000' ? '$whole' : '$whole.$frac';
   }
 }
+
+/// Paniers mis en attente (en mémoire : perdus à la fermeture de l'application).
+class HeldCart {
+  const HeldCart({required this.lines, required this.heldAt});
+
+  final List<CartLine> lines;
+  final DateTime heldAt;
+}
+
+class HeldCartsNotifier extends Notifier<List<HeldCart>> {
+  @override
+  List<HeldCart> build() => const [];
+
+  void hold(List<CartLine> lines) {
+    if (lines.isEmpty) return;
+    state = [...state, HeldCart(lines: lines, heldAt: DateTime.now())];
+  }
+
+  /// Retire et renvoie le panier à l'index donné.
+  HeldCart take(int index) {
+    final h = state[index];
+    state = [
+      for (var i = 0; i < state.length; i++)
+        if (i != index) state[i],
+    ];
+    return h;
+  }
+}
+
+final heldCartsProvider = NotifierProvider<HeldCartsNotifier, List<HeldCart>>(
+  HeldCartsNotifier.new,
+);
 
 final cartProvider = NotifierProvider<CartNotifier, CartState>(
   CartNotifier.new,

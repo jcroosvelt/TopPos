@@ -14,11 +14,13 @@ import '../../../app/theme/brand_colors.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
+import 'barcode_scanner_dialog.dart';
 import '../../../core/offline/local_db_provider.dart';
 import '../../../core/offline/sync_service.dart';
 import '../../offline/presentation/sync_controller.dart';
 import '../domain/money.dart';
 import '../domain/sales_models.dart';
+import 'barcode_scanner_dialog.dart';
 import 'sales_providers.dart';
 
 class _PosQuery extends Notifier<String> {
@@ -260,9 +262,19 @@ class _Catalog extends ConsumerWidget {
             textInputAction: TextInputAction.search,
             onChanged: onChanged,
             onSubmitted: onSubmit,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               hintText: 'Rechercher ou scanner un code-barres',
-              prefixIcon: Icon(Icons.search),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                tooltip: 'Scanner avec la caméra',
+                icon: const Icon(Icons.qr_code_scanner),
+                onPressed: () async {
+                  final code = await scanBarcode(context);
+                  if (code == null) return;
+                  search.text = code;
+                  onSubmit(code);
+                },
+              ),
             ),
           ),
         ),
@@ -496,6 +508,35 @@ class CartPanel extends ConsumerWidget {
 
   final bool inSheet;
 
+  Future<void> _pickHeld(BuildContext context, WidgetRef ref) async {
+    final held = ref.read(heldCartsProvider);
+    final index = await showModalBottomSheet<int>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (var i = 0; i < held.length; i++)
+              ListTile(
+                leading: const Icon(Icons.pause_circle_outline),
+                title: Text(
+                  '${held[i].lines.length} article(s) · '
+                  '${held[i].lines.first.name}',
+                ),
+                subtitle: Text(
+                  'Mis en attente à '
+                  '${held[i].heldAt.hour.toString().padLeft(2, '0')}:'
+                  '${held[i].heldAt.minute.toString().padLeft(2, '0')}',
+                ),
+                onTap: () => Navigator.pop(ctx, i),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (index != null) ref.read(cartProvider.notifier).resume(index);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
@@ -515,11 +556,28 @@ class CartPanel extends ConsumerWidget {
             ),
             child: Row(
               children: [
-                Text(
-                  'Commande en cours',
-                  style: Theme.of(context).textTheme.titleMedium,
+                Expanded(
+                  child: Text(
+                    'Commande en cours',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
-                const Spacer(),
+                IconButton(
+                  tooltip: 'Mettre en attente',
+                  onPressed: cart.isEmpty ? null : notifier.holdCurrent,
+                  icon: const Icon(Icons.pause_circle_outline),
+                ),
+                Builder(
+                  builder: (context) {
+                    final held = ref.watch(heldCartsProvider);
+                    if (held.isEmpty) return const SizedBox.shrink();
+                    return TextButton(
+                      onPressed: () => _pickHeld(context, ref),
+                      child: Text('Attente (${held.length})'),
+                    );
+                  },
+                ),
                 TextButton(
                   onPressed: cart.isEmpty ? null : notifier.clear,
                   child: const Text('Vider'),

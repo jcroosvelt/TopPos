@@ -14,6 +14,10 @@
   quantités comptées, clôturer avec correction des écarts, annuler) et historique par article.
 - **Modification des produits et variantes** (Phase 2) : écran d'édition (nom, suivi du stock, activation), ajout de variante,
   modification (prix soumis à `products.edit_price`), ajout de code-barres ; concurrence optimiste via `version`.
+- **Mise en attente / reprise d'une vente** (Phase 3) : plusieurs paniers de côté, en mémoire (perdus à la fermeture de l'application) ;
+  la reprise met le panier courant non vide en attente à sa place.
+- **Scanner de code-barres par caméra** (Phase 3) : ADR-010. **Défaut corrigé** : permission `INTERNET` absente du manifeste Android
+  principal (release).
 - **Documents manquants du §16** : `PRODUCT_OVERVIEW.md`, `AUTH_AND_PERMISSIONS.md`, `BUSINESS_RULES.md`.
 
 ### Défaut corrigé
