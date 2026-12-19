@@ -48,6 +48,7 @@ dependencies:
   pdf: ^3.14.0
   printing: ^6.0.0
   mobile_scanner: 6.0.10
+  encrypt: 5.0.3
 
 dev_dependencies:
   flutter_test:

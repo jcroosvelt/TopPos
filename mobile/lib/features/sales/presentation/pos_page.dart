@@ -14,7 +14,6 @@ import '../../../app/theme/brand_colors.dart';
 import '../../catalog/domain/catalog_models.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
-import 'barcode_scanner_dialog.dart';
 import '../../../core/offline/local_db_provider.dart';
 import '../../../core/offline/sync_service.dart';
 import '../../offline/presentation/sync_controller.dart';

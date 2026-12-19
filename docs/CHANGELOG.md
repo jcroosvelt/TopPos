@@ -1,5 +1,17 @@
 # Changelog
 
+## [Complément — reste des phases 2 à 6] — 2026-12-19
+
+### Ajouté (backend, migrations `20261225…20261228`, ADR-010 à 015)
+- **Achats** : retours fournisseur et annulation d'achat, bons de commande (brouillon → commandé → reçu/annulé).
+- **Transferts** entre succursales (stock) et entre comptes financiers.
+- **Balance âgée** clients/fournisseurs ; **exports** CSV/XLSX/PDF de tous les rapports.
+- **Fidélité** (points, utilisation en paiement, annulation/retour), **multi-devises** sur les paiements clients (taux de change en ajout seul).
+- **Flutter** : inventaire et historique des mouvements, édition produit/variantes/codes-barres, ventes en attente, scan caméra, **chiffrement de la base locale** (Android/bureau).
+
+### Non réalisé
+Paiement mobile réel (prestataire et identifiants requis ; les paiements restent `entry='manual'`), écrans Flutter des nouveaux modules backend, Phase 7.
+
 ## [Complément Phases 2 à 6] — 2026-12-18 — Reprise des points non aboutis
 
 ### Ajouté
