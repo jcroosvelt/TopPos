@@ -344,7 +344,7 @@ describe('API Phase 6 — rapports, tableau de bord, exports, alertes (PostgreSQ
     await h.get(owner, '/reports/sales?groupBy=nimporte').expect(400);
     await h.get(owner, '/reports/sales?from=hier').expect(400);
     await h.get(owner, '/reports/sales?branchId=pas-un-uuid').expect(400);
-    await h.get(owner, '/reports/sales?format=pdf').expect(400);
+    await h.get(owner, '/reports/sales?format=docx').expect(400);
   });
 
   it('volumétrie : 20 000 ventes (entreprise dédiée), rapports exacts et rapides', async () => {

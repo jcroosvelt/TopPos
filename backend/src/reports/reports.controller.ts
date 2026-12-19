@@ -4,7 +4,10 @@ import type { Response } from 'express';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
 import { toCsv } from './csv';
+import { toPdf } from './pdf';
+import { toXlsx } from './xlsx';
 import {
+  AgedDebtsQuery,
   DashboardQuery,
   DebtsReportQuery,
   ExpensesReportQuery,
@@ -16,15 +19,24 @@ import {
 import type { ReportTable } from './report-types';
 import { ReportsService } from './reports.service';
 
-/** JSON, ou CSV si `format=csv` (même permission, mêmes filtres, mêmes chiffres). */
+/** JSON, ou fichier (CSV, XLSX, PDF) : même permission, mêmes filtres, mêmes chiffres. */
 function out(res: Response, name: string, format: string | undefined, t: ReportTable) {
-  if (format !== 'csv') return t;
+  if (format !== 'csv' && format !== 'xlsx' && format !== 'pdf') return t;
+  const file =
+    format === 'csv'
+      ? { type: 'text/csv; charset=utf-8', body: Buffer.from(toCsv(t), 'utf8') }
+      : format === 'xlsx'
+        ? {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            body: toXlsx(t),
+          }
+        : { type: 'application/pdf', body: toPdf(t) };
   res.set({
-    'Content-Type': 'text/csv; charset=utf-8',
-    'Content-Disposition': `attachment; filename="${name}.csv"`,
+    'Content-Type': file.type,
+    'Content-Disposition': `attachment; filename="${name}.${format}"`,
     'Cache-Control': 'no-store',
   });
-  return new StreamableFile(Buffer.from(toCsv(t), 'utf8'));
+  return new StreamableFile(file.body);
 }
 
 @ApiTags('reports')
@@ -111,6 +123,21 @@ export class ReportsController {
       `creances-dettes-${q.kind ?? 'customers'}`,
       q.format,
       await this.reports.debts(auth, q),
+    );
+  }
+
+  @Get('reports/aged-debts')
+  @RequirePermissions('reports.view')
+  async agedDebts(
+    @CurrentAuth() auth: AuthContext,
+    @Query() q: AgedDebtsQuery,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return out(
+      res,
+      `balance-agee-${q.kind ?? 'customers'}`,
+      q.format,
+      await this.reports.agedDebts(auth, q),
     );
   }
 

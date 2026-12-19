@@ -6,6 +6,7 @@ import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money } from '../sales/money';
 import {
   DashboardQuery,
+  AgedDebtsQuery,
   DebtsReportQuery,
   ExpensesReportQuery,
   PeriodQuery,
@@ -587,6 +588,100 @@ export class ReportsService {
       [
         'État à la date de la requête (soldes issus du grand livre), pas de balance âgée : les règlements ne sont pas rattachés à une facture précise.',
         'Seuls les soldes positifs sont listés ; les avoirs/trop-perçus ne sont pas compensés avec d’autres tiers.',
+      ],
+    );
+  }
+
+  // ───────────── Balance âgée ─────────────
+
+  /**
+   * Ancienneté des créances / dettes. Le grand livre n'attache pas les règlements à une facture :
+   * les règlements (écritures négatives) sont imputés sur les plus anciennes écritures positives
+   * (méthode FIFO). Un trop-perçu n'est pas compensé avec d'autres tiers.
+   */
+  async agedDebts(auth: AuthContext, q: AgedDebtsQuery): Promise<ReportTable> {
+    const s = await this.scope(auth, {});
+    const kind = q.kind ?? 'customers';
+    const isC = kind === 'customers';
+    const asOf = q.asOf
+      ? Prisma.sql`${q.asOf}::date`
+      : Prisma.sql`(now() AT TIME ZONE ${s.tz})::date`;
+    type Entry = { pid: string; name: string; phone: string | null; amount: Dec; age: number };
+    const entries = await this.prisma.withTenant(s.tenantId, (tx) =>
+      isC
+        ? tx.$queryRaw<Entry[]>(Prisma.sql`
+            SELECT c.id::text AS pid, c.name, c.phone, e.amount,
+                   (${asOf} - (e.created_at AT TIME ZONE ${s.tz})::date)::int AS age
+            FROM customer_ledger_entries e
+            JOIN customers c ON c.tenant_id = e.tenant_id AND c.id = e.customer_id
+            WHERE e.tenant_id = ${s.tenantId}::uuid
+              AND (e.created_at AT TIME ZONE ${s.tz})::date <= ${asOf}
+            ORDER BY c.id, e.created_at ASC, e.id ASC`)
+        : tx.$queryRaw<Entry[]>(Prisma.sql`
+            SELECT sp.id::text AS pid, sp.name, sp.phone, e.amount,
+                   (${asOf} - (e.created_at AT TIME ZONE ${s.tz})::date)::int AS age
+            FROM supplier_ledger_entries e
+            JOIN suppliers sp ON sp.tenant_id = e.tenant_id AND sp.id = e.supplier_id
+            WHERE e.tenant_id = ${s.tenantId}::uuid
+              AND (e.created_at AT TIME ZONE ${s.tz})::date <= ${asOf}
+            ORDER BY sp.id, e.created_at ASC, e.id ASC`),
+    );
+    const byParty = new Map<string, { name: string; phone: string | null; list: Entry[] }>();
+    for (const e of entries) {
+      const p = byParty.get(e.pid) ?? { name: e.name, phone: e.phone, list: [] };
+      p.list.push(e);
+      byParty.set(e.pid, p);
+    }
+    const bucketOf = (age: number) => (age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3);
+    const rows: Row[] = [];
+    for (const [pid, p] of byParty) {
+      // Charges ouvertes (plus anciennes d'abord) ; les règlements les soldent dans l'ordre.
+      const open: Array<{ left: Dec; age: number }> = [];
+      let credit = dec(0);
+      for (const e of p.list) {
+        const a = dec(e.amount);
+        if (a.gt(0)) open.push({ left: a, age: e.age });
+        else credit = credit.plus(a.neg());
+      }
+      for (const o of open) {
+        if (credit.lte(0)) break;
+        const used = Prisma.Decimal.min(o.left, credit);
+        o.left = o.left.minus(used);
+        credit = credit.minus(used);
+      }
+      const b = [dec(0), dec(0), dec(0), dec(0)];
+      for (const o of open) b[bucketOf(o.age)] = b[bucketOf(o.age)].plus(o.left);
+      const total = b.reduce((a, x) => a.plus(x), dec(0));
+      if (total.lte(0)) continue;
+      rows.push({
+        key: pid,
+        label: p.name,
+        phone: p.phone,
+        b0: m(b[0]),
+        b1: m(b[1]),
+        b2: m(b[2]),
+        b3: m(b[3]),
+        total: m(total),
+      });
+    }
+    rows.sort((a, b) => dec(b.total as string).comparedTo(dec(a.total as string)));
+    return this.table(
+      s,
+      isC ? 'Balance âgée des créances clients' : 'Balance âgée des dettes fournisseurs',
+      [
+        col('label', isC ? 'Client' : 'Fournisseur', 'text'),
+        col('phone', 'Téléphone', 'text'),
+        col('b0', '0–30 j'),
+        col('b1', '31–60 j'),
+        col('b2', '61–90 j'),
+        col('b3', '> 90 j'),
+        col('total', 'Total dû'),
+      ],
+      rows,
+      ['b0', 'b1', 'b2', 'b3', 'total'],
+      [
+        `Arrêté au ${q.asOf ?? 'jour courant'} (jour du commerce). Âge = jours depuis l’écriture.`,
+        'Règlements imputés sur les écritures les plus anciennes (FIFO) : le grand livre ne rattache pas un règlement à une facture.',
       ],
     );
   }

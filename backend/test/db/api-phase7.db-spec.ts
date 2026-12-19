@@ -254,6 +254,82 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
     });
   });
 
+  describe('balance âgée et exports', () => {
+    it('imputation FIFO des règlements sur les plus anciennes écritures', async () => {
+      const s = await supplier();
+      const ins = (type: string, amount: string, daysAgo: number) =>
+        h.sql(
+          `INSERT INTO supplier_ledger_entries (tenant_id, supplier_id, type, amount, created_at)
+           VALUES ($1, $2, $3, $4, now() - ($5 || ' days')::interval)`,
+          [acme.tenantId, s, type, amount, String(daysAgo)],
+        );
+      await ins('purchase', '100', 100);
+      await ins('purchase', '50', 40);
+      await ins('purchase', '30', 1);
+      await ins('payment', '-120', 0);
+      const rep = (await h.get(owner, '/reports/aged-debts?kind=suppliers').expect(200)).body;
+      const row = rep.rows.find((r: { key: string }) => r.key === s);
+      expect(row).toMatchObject({
+        b0: '30.0000',
+        b1: '30.0000',
+        b2: '0.0000',
+        b3: '0.0000',
+        total: '60.0000',
+      });
+      // Un fournisseur soldé n'apparaît pas.
+      const s2 = await supplier();
+      await h.sql(
+        `INSERT INTO supplier_ledger_entries (tenant_id, supplier_id, type, amount) VALUES ($1,$2,'purchase',10), ($1,$2,'payment',-10)`,
+        [acme.tenantId, s2],
+      );
+      const rep2 = (await h.get(owner, '/reports/aged-debts?kind=suppliers').expect(200)).body;
+      expect(rep2.rows.some((r: { key: string }) => r.key === s2)).toBe(false);
+      // À une date d'arrêté ancienne, seules les écritures antérieures comptent.
+      const past = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+      const old = (
+        await h.get(owner, `/reports/aged-debts?kind=suppliers&asOf=${past}`).expect(200)
+      ).body;
+      expect(old.rows.find((r: { key: string }) => r.key === s)).toMatchObject({
+        total: '100.0000',
+      });
+    });
+
+    it('aucun client d’une autre entreprise dans la balance âgée', async () => {
+      const g = (await h.post(gOwner, '/customers', { name: `Autre ${uniq()}` }).expect(201)).body;
+      const rep = (await h.get(owner, '/reports/aged-debts?kind=customers').expect(200)).body;
+      expect(rep.rows.some((r: { key: string }) => r.key === g.id)).toBe(false);
+    });
+
+    it('exports xlsx et pdf : types, noms de fichier, contenu', async () => {
+      const x = await h
+        .get(owner, '/reports/purchases?format=xlsx')
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(x.headers['content-type']).toContain('spreadsheetml.sheet');
+      expect(x.headers['content-disposition']).toContain('.xlsx');
+      expect((x.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+      const p = await h
+        .get(owner, '/reports/aged-debts?format=pdf')
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(p.headers['content-type']).toBe('application/pdf');
+      expect((p.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+      await h.get(owner, '/reports/sales?format=docx').expect(400);
+      const nobody = await h.userWith(owner, acme, ['sales.view']);
+      await h.get(nobody.token, '/reports/aged-debts').expect(403);
+    });
+  });
+
   describe('virements entre comptes', () => {
     it('déplace le solde, refuse un solde insuffisant et le même compte, rejeu sans effet', async () => {
       const a = await account('100.00');
