@@ -778,6 +778,82 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
     });
   });
 
+  describe('multi-devise (paiements clients)', () => {
+    const sell = (body: object, k = key()) =>
+      h.post(owner, '/sales', body).set('Idempotency-Key', k);
+
+    it('refuse sans taux, convertit au dernier taux, enregistre devise/taux, rejoue sans erreur', async () => {
+      const methods = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        id: string;
+        code: string;
+        kind: string;
+      }>;
+      const cash = methods.find((m) => m.kind === 'cash')!.id;
+      const v = await product('5.00', '50');
+      const base = (await h.get(owner, '/exchange-rates').expect(200)).body.baseCurrency as string;
+      const foreign = base === 'USD' ? 'EUR' : 'USD';
+
+      const body = (amount: string, currency?: string) => ({
+        lines: [{ variantId: v, quantity: '2' }],
+        payments: [{ methodId: cash, amount, ...(currency ? { currency } : {}) }],
+      });
+      const noRate = await sell(body('10.00', foreign)).expect(422);
+      expect(noRate.body.error.code).toBe('rate_missing');
+
+      await h.post(owner, '/exchange-rates', { currency: base, rate: '1' }).expect(422);
+      await h.post(owner, '/exchange-rates', { currency: foreign, rate: '0' }).expect(422);
+      await h.post(owner, '/exchange-rates', { currency: 'usd', rate: '1' }).expect(400);
+      await h.post(owner, '/exchange-rates', { currency: foreign, rate: '6' }).expect(201);
+      const rate = (
+        await h
+          .post(owner, '/exchange-rates', { currency: foreign, rate: '6.5', note: 'marché' })
+          .expect(201)
+      ).body;
+      expect(rate.rate).toBe('6.50000000');
+
+      // 2 × 30 = 60 ; 10 × 6,5 = 65 → monnaie 5 rendue en espèces.
+      const k = key();
+      const sale = (await sell(body('10.00', foreign), k).expect(201)).body;
+      expect(sale.tendered).toBe('65.0000');
+      expect(sale.payments[0]).toMatchObject({
+        amount: '65.0000',
+        currency: foreign,
+        foreignAmount: '10.0000',
+        exchangeRate: '6.50000000',
+      });
+      expect(sale.changeGiven).toBe('5.0000');
+
+      // Nouveau taux, même clé : rejeu identique, sans nouvelle vente.
+      await h.post(owner, '/exchange-rates', { currency: foreign, rate: '7' }).expect(201);
+      const replay = (await sell(body('10.00', foreign), k).expect(200)).body;
+      expect(replay.replayed).toBe(true);
+      expect(replay.id).toBe(sale.id);
+
+      // Devise de base explicite : accepté comme un paiement ordinaire (pas de champs étrangers).
+      const own = (await sell(body('60.00', base)).expect(201)).body;
+      expect(own.payments[0].currency).toBeUndefined();
+
+      const latest = (await h.get(owner, '/exchange-rates').expect(200)).body;
+      expect(latest.items.find((r: { currency: string }) => r.currency === foreign).rate).toBe(
+        '7.00000000',
+      );
+      const hist = (await h.get(owner, `/exchange-rates/history?currency=${foreign}`).expect(200))
+        .body.items;
+      expect(hist).toHaveLength(3);
+
+      const nobody = await h.userWith(owner, acme, ['sales.view']);
+      await h.post(nobody.token, '/exchange-rates', { currency: foreign, rate: '2' }).expect(403);
+      await h.get(nobody.token, '/exchange-rates/history').expect(403);
+    });
+
+    it('les taux sont isolés par commerce et en ajout seul', async () => {
+      const g = (await h.get(gOwner, '/exchange-rates').expect(200)).body;
+      expect(g.items).toHaveLength(0);
+      await expect(h.sql(`UPDATE exchange_rates SET rate = 1`)).rejects.toThrow();
+      await expect(h.sql(`DELETE FROM exchange_rates`)).rejects.toThrow();
+    });
+  });
+
   describe('isolation et immuabilité', () => {
     const tables = [
       'purchase_returns',
@@ -789,8 +865,9 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
       'purchase_order_items',
       'loyalty_programs',
       'loyalty_entries',
+      'exchange_rates',
     ];
-    it('RLS forcée et tenant_id sur les 9 tables', async () => {
+    it('RLS forcée et tenant_id sur toutes les tables', async () => {
       const rows = await h.sql<{
         relname: string;
         relrowsecurity: boolean;

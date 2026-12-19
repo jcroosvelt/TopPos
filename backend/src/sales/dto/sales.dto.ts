@@ -41,8 +41,10 @@ export class SaleLineDto {
 
 export class SalePaymentDto {
   @IsUUID() methodId!: string;
-  /** Montant remis par le client avec ce moyen (2 décimales maximum). */
+  /** Montant remis par le client avec ce moyen (2 décimales maximum), dans `currency` si fournie. */
   @IsMoney() amount!: string;
+  /** Devise étrangère du paiement (ISO 4217) ; absente = devise de base. Converti au dernier taux. */
+  @IsOptional() @Matches(/^[A-Z]{3}$/) currency?: string;
 }
 
 export class CreateSaleDto {

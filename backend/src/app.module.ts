@@ -10,6 +10,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { SalesModule } from './sales/sales.module';
 import { CustomersModule } from './customers/customers.module';
 import { FinanceModule } from './finance/finance.module';
+import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { LoyaltyModule } from './loyalty/loyalty.module';
 import { ReportsModule } from './reports/reports.module';
 import { PurchasesModule } from './purchases/purchases.module';
@@ -47,6 +48,7 @@ export class AppModule {
         CustomersModule,
         FinanceModule,
         LoyaltyModule,
+        ExchangeRatesModule,
         ReportsModule,
         PurchasesModule,
         SyncModule,

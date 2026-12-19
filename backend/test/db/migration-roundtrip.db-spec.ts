@@ -37,6 +37,7 @@ describe('Migrations versionnées', () => {
 
       // Retours arrière dans l'ordre inverse des migrations.
       for (const name of [
+        '20261228000000_multi_currency',
         '20261227000000_loyalty',
         '20261226000000_purchase_returns_transfers',
         '20261225000000_stock_movement_kinds',

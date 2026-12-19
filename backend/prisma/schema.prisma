@@ -138,6 +138,7 @@ model Tenant {
   purchaseOrderItems  PurchaseOrderItem[]
   loyaltyProgram      LoyaltyProgram?
   loyaltyEntries      LoyaltyEntry[]
+  exchangeRates       ExchangeRate[]
   expenseCategories   ExpenseCategory[]
   expenses            Expense[]
   saleLines           SaleLine[]
@@ -978,17 +979,20 @@ model SaleLine {
 }
 
 model SalePayment {
-  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId   String      @map("tenant_id") @db.Uuid
-  saleId     String      @map("sale_id") @db.Uuid
-  methodId   String      @map("method_id") @db.Uuid
-  methodCode String      @map("method_code") @db.VarChar(32)
-  methodKind PaymentKind @map("method_kind")
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  saleId        String      @map("sale_id") @db.Uuid
+  methodId      String      @map("method_id") @db.Uuid
+  methodCode    String      @map("method_code") @db.VarChar(32)
+  methodKind    PaymentKind @map("method_kind")
   /// Montant remis par le client (la monnaie rendue est portée par la vente).
-  amount     Decimal     @db.Decimal(18, 4)
+  amount        Decimal     @db.Decimal(18, 4)
   /// `manual` : saisi par le caissier, non confirmé par un prestataire.
-  entry      String      @default("manual") @db.VarChar(16)
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  entry         String      @default("manual") @db.VarChar(16)
+  currency      String?     @db.Char(3)
+  foreignAmount Decimal?    @map("foreign_amount") @db.Decimal(18, 4)
+  exchangeRate  Decimal?    @map("exchange_rate") @db.Decimal(18, 8)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   sale   Sale          @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict)
@@ -1479,4 +1483,20 @@ model LoyaltyEntry {
   @@index([tenantId, customerId, createdAt(sort: Desc)])
   @@index([tenantId, saleId])
   @@map("loyalty_entries")
+}
+
+/// Append-only : le taux en vigueur est le plus récent de la devise (unités de devise de base pour 1 unité étrangère).
+model ExchangeRate {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  currency    String   @db.Char(3)
+  rate        Decimal  @db.Decimal(18, 8)
+  note        String?  @db.VarChar(300)
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, currency, createdAt(sort: Desc)])
+  @@map("exchange_rates")
 }

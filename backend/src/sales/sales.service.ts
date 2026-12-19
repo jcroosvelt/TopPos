@@ -12,6 +12,7 @@ import type { AuthContext } from '../auth/auth.types';
 import { dec, qtyOut, roundMoney } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
+import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
 import { StockService } from '../stock/stock.service';
 import { CashService } from './cash.service';
@@ -50,7 +51,27 @@ export class SalesService {
     private readonly stock: StockService,
     private readonly cash: CashService,
     private readonly loyalty: LoyaltyService,
+    private readonly rates: ExchangeRatesService,
   ) {}
+
+  /** Rejeu : un paiement en devise est comparé à son équivalent enregistré (le taux a pu changer). */
+  private replayBaseAmount(
+    stored: Array<{
+      amount: Prisma.Decimal;
+      currency: string | null;
+      foreignAmount: Prisma.Decimal | null;
+    }>,
+    p: { amount: string; currency?: string },
+  ): Prisma.Decimal {
+    if (!p.currency) return dec(p.amount);
+    const hit = stored.find(
+      (r) =>
+        r.currency === p.currency &&
+        r.foreignAmount !== null &&
+        r.foreignAmount.equals(dec(p.amount)),
+    );
+    return hit ? hit.amount : dec(p.amount);
+  }
 
   private assertBranch(auth: AuthContext, branchId: string): void {
     if (auth.branchId && auth.branchId !== branchId) {
@@ -143,7 +164,12 @@ export class SalesService {
         sig(
           existing.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity.toString() })),
         ) === sig(dto.lines) &&
-        existing.tendered.equals(dto.payments.reduce((a, p) => a.plus(dec(p.amount)), dec(0)));
+        existing.tendered.equals(
+          dto.payments.reduce(
+            (a, p) => a.plus(this.replayBaseAmount(existing.payments, p)),
+            dec(0),
+          ),
+        );
       if (!same) {
         throw fail(
           'idempotency_conflict',
@@ -234,11 +260,31 @@ export class SalesService {
     let tendered = dec(0);
     let cashTendered = dec(0);
     let loyaltyPaid = dec(0);
+    const converted: Array<{
+      currency: string | null;
+      foreignAmount: Prisma.Decimal | null;
+      exchangeRate: Prisma.Decimal | null;
+      base: Prisma.Decimal;
+    }> = [];
     for (const p of dto.payments) {
       const m = methodById.get(p.methodId);
       if (!m) throw new NotFoundException('Moyen de paiement introuvable');
       if (!m.isActive) throw conflict('payment_method_inactive', `« ${m.name} » est désactivé.`);
-      const amount = parseAmount(p.amount, 'Paiement');
+      const entered = parseAmount(p.amount, 'Paiement');
+      let amount = entered;
+      if (p.currency && p.currency !== business.baseCurrency) {
+        const rate = await this.rates.currentRate(tx, tenantId, business.baseCurrency, p.currency);
+        amount = roundMoney(entered.times(rate));
+        if (amount.lte(0)) throw fail('invalid_amount', 'Paiement : montant converti nul.');
+        converted.push({
+          currency: p.currency,
+          foreignAmount: entered,
+          exchangeRate: rate,
+          base: amount,
+        });
+      } else {
+        converted.push({ currency: null, foreignAmount: null, exchangeRate: null, base: amount });
+      }
       tendered = tendered.plus(amount);
       if (m.kind === 'cash') cashTendered = cashTendered.plus(amount);
       if (m.code === LOYALTY_METHOD_CODE) loyaltyPaid = loyaltyPaid.plus(amount);
@@ -328,15 +374,19 @@ export class SalesService {
       });
     }
     await tx.salePayment.createMany({
-      data: dto.payments.map((p) => {
+      data: dto.payments.map((p, i) => {
         const m = methodById.get(p.methodId)!;
+        const c = converted[i]!;
         return {
           tenantId,
           saleId: sale.id,
           methodId: m.id,
           methodCode: m.code,
           methodKind: m.kind,
-          amount: dec(p.amount),
+          amount: c.base,
+          currency: c.currency,
+          foreignAmount: c.foreignAmount,
+          exchangeRate: c.exchangeRate,
         };
       }),
     });
@@ -528,6 +578,13 @@ export class SalesService {
         methodName: methodName.get(p.methodId) ?? p.methodCode,
         kind: p.methodKind,
         amount: money(p.amount),
+        ...(p.currency
+          ? {
+              currency: p.currency,
+              foreignAmount: money(dec(p.foreignAmount!)),
+              exchangeRate: dec(p.exchangeRate!).toFixed(8),
+            }
+          : {}),
         entry: p.entry, // `manual` : saisi par le caissier, non confirmé par un prestataire
       })),
       returns: s.returns.map((r) => ({
