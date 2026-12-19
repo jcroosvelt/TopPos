@@ -51,6 +51,32 @@ export class CreatePurchaseDto {
   @IsOptional() @IsBoolean() updateCostPrice?: boolean;
 }
 
+export class PurchaseReturnItemDto {
+  @IsUUID() variantId!: string;
+  @IsQuantity() quantity!: string;
+}
+
+/** Retour de marchandises au fournisseur (partiel). */
+export class CreatePurchaseReturnDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => PurchaseReturnItemDto)
+  items!: PurchaseReturnItemDto[];
+
+  @IsString() @Length(1, 300) reason!: string;
+
+  /** Compte crédité si le fournisseur rembourse (au-delà de la dette effacée). */
+  @IsOptional() @IsUUID() refundAccountId?: string;
+}
+
+/** Annulation d'un achat : retour de toutes les quantités restantes. */
+export class VoidPurchaseDto {
+  @IsString() @Length(1, 300) reason!: string;
+  @IsOptional() @IsUUID() refundAccountId?: string;
+}
+
 export class PayPurchaseDto {
   @IsUUID() accountId!: string;
   @IsMoney() amount!: string;
@@ -62,4 +88,39 @@ export class PurchaseListQuery extends PageQuery {
   @IsOptional() @IsUUID() branchId?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
+}
+
+export class CreatePurchaseOrderDto {
+  @IsUUID() supplierId!: string;
+  @IsUUID() branchId!: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expectedDate?: string;
+  @IsOptional() @IsString() @Length(1, 300) note?: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => PurchaseItemDto)
+  items!: PurchaseItemDto[];
+}
+
+/** Réception d'un bon de commande : devient un achat (stock, dette, paiements éventuels). */
+export class ReceivePurchaseOrderDto {
+  @IsOptional() @IsString() @Length(1, 80) invoiceRef?: string;
+  @IsOptional() @IsString() @Length(1, 300) note?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PurchasePaymentDto)
+  payments?: PurchasePaymentDto[];
+
+  @IsOptional() @IsBoolean() updateCostPrice?: boolean;
+}
+
+export class PurchaseOrderListQuery extends PageQuery {
+  @IsOptional() @IsUUID() supplierId?: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @Matches(/^(draft|ordered|received|cancelled)$/) status?: string;
 }

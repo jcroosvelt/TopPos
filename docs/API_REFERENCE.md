@@ -116,6 +116,10 @@ Détail et décisions : ADR-008. Montants en **chaînes décimales** ; `Idempote
 | `GET/POST /expenses`, `POST /expenses/:id/void` | `expenses.manage` | dépenses (débit d'un compte), annulation unique |
 | `GET/POST /purchases`, `GET /purchases/:id` | `purchases.manage` | achat : lignes, stock, dette, paiements à la réception, `updateCostPrice` |
 | `POST /purchases/:id/payments` | `purchases.manage` | règlement du reste dû (≤ reste) |
+| `POST /purchases/:id/returns`, `POST /purchases/:id/void` | `purchases.manage` | retour partiel / annulation (motif obligatoire, `Idempotency-Key`, `refundAccountId` si remboursement) ; erreurs `return_exceeds_purchased`, `refund_account_required`, `purchase_voided`, `insufficient_stock` |
+| `GET/POST /purchase-orders`, `GET …/:id`, `POST …/:id/send\|cancel\|receive` | `purchases.manage` | bons de commande ; `receive` crée l'achat (`Idempotency-Key`) |
+| `POST/GET /finance/transfers` | `expenses.manage` / `reports.view` | virement entre comptes (`insufficient_funds`, `same_account`) |
+| `POST/GET /stock-transfers`, `GET /stock-transfers/:id` | `inventory.adjust` / `inventory.view` | transfert immédiat entre succursales |
 | `GET /supplier-balances`, `GET /suppliers/:id/ledger` | `purchases.manage` | dettes fournisseurs |
 | `GET /finance/summary?from&to&branchId` | `reports.view` | synthèse de gestion (voir ADR-008 §8) |
 
@@ -133,7 +137,7 @@ Tous : `reports.view`, filtres `from`/`to` (jours dans le fuseau du commerce, bo
 | `GET /reports/sales` | `groupBy=day\|cashier\|branch\|product\|category\|payment` | ventes terminées ; paiements : encaissé − monnaie rendue |
 | `GET /reports/returns` | période | retours par jour (date du retour) |
 | `GET /reports/stock` | `branchId`, `lowOnly=true` | quantité, seuil, valeur au coût |
-| `GET /reports/purchases` | `groupBy=day\|supplier` | total, payé à ce jour, reste dû |
+| `GET /reports/purchases` | `groupBy=day\|supplier` | total, retourné, payé net, reste dû |
 | `GET /reports/expenses` | `groupBy=category\|day` | dépenses enregistrées (annulées exclues) |
 | `GET /reports/debts` | `kind=customers\|suppliers` | soldes dus (sans balance âgée) |
 | `GET /reports/cash-sessions` | période | sessions : ventes, fond, attendu/compté/écart |

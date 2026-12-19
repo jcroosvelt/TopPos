@@ -12,10 +12,12 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
+import { PageQuery } from '../common/pagination';
 import {
   CreateAccountDto,
   CreateCategoryDto,
   CreateExpenseDto,
+  CreateTransferDto,
   ExpenseListQuery,
   SummaryQuery,
   UpdateAccountDto,
@@ -50,6 +52,22 @@ export class FinanceController {
     @Body() dto: UpdateAccountDto,
   ) {
     return this.finance.updateAccount(auth, id, dto);
+  }
+
+  @Post('finance/transfers')
+  @RequirePermissions('expenses.manage')
+  transfer(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreateTransferDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.finance.transfer(auth, dto, key);
+  }
+
+  @Get('finance/transfers')
+  @RequirePermissions('reports.view')
+  transfers(@CurrentAuth() auth: AuthContext, @Query() q: PageQuery) {
+    return this.finance.listTransfers(auth, q);
   }
 
   @Get('finance/summary')

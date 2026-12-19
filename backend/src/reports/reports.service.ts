@@ -435,17 +435,21 @@ export class ReportsService {
         : Prisma.empty;
     const rows = await this.prisma.withTenant(s.tenantId, (tx) =>
       tx.$queryRaw<
-        Array<{ k: string; label: string; n: number; total: Dec; paid: Dec }>
+        Array<{ k: string; label: string; n: number; total: Dec; paid: Dec; returned: Dec }>
       >(Prisma.sql`
         WITH x AS (
           SELECT p.*, (SELECT COALESCE(SUM(pp.amount), 0) FROM purchase_payments pp
-                       WHERE pp.tenant_id = p.tenant_id AND pp.purchase_id = p.id) AS paid
+                       WHERE pp.tenant_id = p.tenant_id AND pp.purchase_id = p.id)
+                      - (SELECT COALESCE(SUM(r.refund_amount), 0) FROM purchase_returns r
+                         WHERE r.tenant_id = p.tenant_id AND r.purchase_id = p.id) AS paid,
+                      (SELECT COALESCE(SUM(r.total), 0) FROM purchase_returns r
+                       WHERE r.tenant_id = p.tenant_id AND r.purchase_id = p.id) AS returned
           FROM purchases p
           WHERE p.tenant_id = ${s.tenantId}::uuid
             AND p.created_at >= ${s.from} AND p.created_at < ${s.to}
             AND (${s.branchId}::uuid IS NULL OR p.branch_id = ${s.branchId}::uuid))
         SELECT ${key} AS k, ${label} AS label, COUNT(*)::int AS n,
-               SUM(x.total) AS total, SUM(x.paid) AS paid
+               SUM(x.total) AS total, SUM(x.paid) AS paid, SUM(x.returned) AS returned
         FROM x ${join} GROUP BY 1
         ORDER BY ${group === 'day' ? Prisma.sql`1 ASC` : Prisma.sql`SUM(x.total) DESC`}`),
     );
@@ -456,7 +460,8 @@ export class ReportsService {
         col('label', group === 'day' ? 'Jour' : 'Fournisseur', 'text'),
         col('count', 'Achats', 'integer'),
         col('total', 'Total'),
-        col('paid', 'Payé à ce jour'),
+        col('returned', 'Retourné'),
+        col('paid', 'Payé net'),
         col('due', 'Reste dû'),
       ],
       rows.map((r) => ({
@@ -464,12 +469,14 @@ export class ReportsService {
         label: r.label,
         count: r.n,
         total: m(r.total),
+        returned: m(r.returned),
         paid: m(r.paid),
-        due: m(dec(r.total).minus(r.paid)),
+        due: m(Prisma.Decimal.max(dec(r.total).minus(r.returned).minus(r.paid), dec(0))),
       })),
-      ['count', 'total', 'paid', 'due'],
+      ['count', 'total', 'returned', 'paid', 'due'],
       [
-        '« Payé à ce jour » inclut les paiements postérieurs à la période : le reste dû est l’état actuel.',
+        '« Payé net » = paiements − remboursements fournisseur, y compris postérieurs à la période : le reste dû est l’état actuel.',
+        '« Retourné » : valeur des retours fournisseur et annulations d’achat.',
       ],
     );
   }

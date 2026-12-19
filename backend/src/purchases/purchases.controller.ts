@@ -3,14 +3,72 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
 import { PageQuery } from '../common/pagination';
-import { CreatePurchaseDto, PayPurchaseDto, PurchaseListQuery } from './dto/purchases.dto';
+import {
+  CreatePurchaseDto,
+  CreatePurchaseReturnDto,
+  PayPurchaseDto,
+  CreatePurchaseOrderDto,
+  PurchaseListQuery,
+  PurchaseOrderListQuery,
+  ReceivePurchaseOrderDto,
+  VoidPurchaseDto,
+} from './dto/purchases.dto';
+import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchasesService } from './purchases.service';
 
 @ApiTags('purchases')
 @ApiBearerAuth()
 @Controller()
 export class PurchasesController {
-  constructor(private readonly purchases: PurchasesService) {}
+  constructor(
+    private readonly purchases: PurchasesService,
+    private readonly orders: PurchaseOrdersService,
+  ) {}
+
+  @Get('purchase-orders')
+  @RequirePermissions('purchases.manage')
+  listOrders(@CurrentAuth() auth: AuthContext, @Query() q: PurchaseOrderListQuery) {
+    return this.orders.list(auth, q);
+  }
+
+  @Post('purchase-orders')
+  @RequirePermissions('purchases.manage')
+  createOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreatePurchaseOrderDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.orders.create(auth, dto, key);
+  }
+
+  @Get('purchase-orders/:id')
+  @RequirePermissions('purchases.manage')
+  getOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.get(auth, id);
+  }
+
+  @Post('purchase-orders/:id/send')
+  @RequirePermissions('purchases.manage')
+  sendOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.send(auth, id);
+  }
+
+  @Post('purchase-orders/:id/cancel')
+  @RequirePermissions('purchases.manage')
+  cancelOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.orders.cancel(auth, id);
+  }
+
+  @Post('purchase-orders/:id/receive')
+  @RequirePermissions('purchases.manage')
+  receiveOrder(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReceivePurchaseOrderDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.orders.receive(auth, id, dto, key);
+  }
 
   @Get('purchases')
   @RequirePermissions('purchases.manage')
@@ -43,6 +101,28 @@ export class PurchasesController {
     @Headers('idempotency-key') key?: string,
   ) {
     return this.purchases.payLater(auth, id, dto, key);
+  }
+
+  @Post('purchases/:id/returns')
+  @RequirePermissions('purchases.manage')
+  returnGoods(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreatePurchaseReturnDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.purchases.createReturn(auth, id, dto, key);
+  }
+
+  @Post('purchases/:id/void')
+  @RequirePermissions('purchases.manage')
+  voidPurchase(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoidPurchaseDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.purchases.voidPurchase(auth, id, dto, key);
   }
 
   @Get('supplier-balances')

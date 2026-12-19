@@ -69,3 +69,10 @@ export class SummaryQuery {
   @IsOptional() @Matches(DATE) to?: string;
   @IsOptional() @IsUUID() branchId?: string;
 }
+
+export class CreateTransferDto {
+  @IsUUID() fromAccountId!: string;
+  @IsUUID() toAccountId!: string;
+  @IsMoney() amount!: string;
+  @IsOptional() @IsString() @Length(1, 300) note?: string;
+}

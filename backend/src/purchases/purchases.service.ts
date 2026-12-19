@@ -15,7 +15,13 @@ import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
 import { StockService } from '../stock/stock.service';
-import { CreatePurchaseDto, PayPurchaseDto, PurchaseListQuery } from './dto/purchases.dto';
+import {
+  CreatePurchaseDto,
+  CreatePurchaseReturnDto,
+  PayPurchaseDto,
+  PurchaseListQuery,
+  VoidPurchaseDto,
+} from './dto/purchases.dto';
 
 const fail = (code: string, message: string) => new UnprocessableEntityException({ code, message });
 const conflict = (code: string, message: string) => new ConflictException({ code, message });
@@ -25,6 +31,7 @@ const isP2002 = (e: unknown) =>
 const purchaseInclude = {
   items: { orderBy: { position: 'asc' } },
   payments: { orderBy: { createdAt: 'asc' } },
+  returns: { include: { items: true }, orderBy: { createdAt: 'asc' } },
   branch: true,
   supplier: true,
 } satisfies Prisma.PurchaseInclude;
@@ -54,8 +61,27 @@ export class PurchasesService {
     }
   }
 
+  /** Chiffres nets : payé net des remboursements, reste dû net des retours. */
+  private figures(p: {
+    total: Prisma.Decimal;
+    payments: Array<{ amount: Prisma.Decimal }>;
+    returns: Array<{ total: Prisma.Decimal; refundAmount: Prisma.Decimal }>;
+  }) {
+    const gross = p.payments.reduce((a, x) => a.plus(x.amount), dec(0));
+    const returned = p.returns.reduce((a, x) => a.plus(x.total), dec(0));
+    const refunded = p.returns.reduce((a, x) => a.plus(x.refundAmount), dec(0));
+    const paid = gross.minus(refunded);
+    const due = Prisma.Decimal.max(p.total.minus(returned).minus(paid), dec(0));
+    return { paid, returned, refunded, due };
+  }
+
   private present(p: PurchaseFull) {
-    const paid = p.payments.reduce((a, x) => a.plus(x.amount), dec(0));
+    const { paid, returned, refunded, due } = this.figures(p);
+    const status = p.returns.some((r) => r.isVoid)
+      ? 'voided'
+      : p.returns.length > 0
+        ? 'returned'
+        : 'active';
     return {
       id: p.id,
       number: p.number,
@@ -65,9 +91,28 @@ export class PurchasesService {
       currency: p.currency,
       total: money(p.total),
       paid: money(paid),
-      due: money(p.total.minus(paid)),
+      returned: money(returned),
+      refunded: money(refunded),
+      due: money(due),
+      status,
       note: p.note,
       createdAt: p.createdAt,
+      returns: p.returns.map((r) => ({
+        id: r.id,
+        number: r.number,
+        isVoid: r.isVoid,
+        reason: r.reason,
+        total: money(r.total),
+        debtReduction: money(r.debtReduction),
+        refundAmount: money(r.refundAmount),
+        createdAt: r.createdAt,
+        items: r.items.map((i) => ({
+          variantId: i.variantId,
+          quantity: qtyOut(i.quantity),
+          unitCost: money(i.unitCost),
+          lineTotal: money(i.lineTotal),
+        })),
+      })),
       items: p.items.map((i) => ({
         id: i.id,
         variantId: i.variantId,
@@ -103,12 +148,7 @@ export class PurchasesService {
     }
   }
 
-  private async createInTx(
-    tx: TenantTransaction,
-    auth: AuthContext,
-    dto: CreatePurchaseDto,
-    key: string,
-  ) {
+  async createInTx(tx: TenantTransaction, auth: AuthContext, dto: CreatePurchaseDto, key: string) {
     const tenantId = auth.tenantId;
 
     // ── Lignes (calcul avant tout accès concurrent) ──
@@ -384,11 +424,18 @@ export class PurchasesService {
         // verrouillant la fiche du fournisseur, puis on relit les paiements déjà faits.
         await tx.$queryRaw`SELECT id FROM suppliers
           WHERE id = ${purchase.supplierId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
-        const paid = await tx.purchasePayment.aggregate({
-          where: { tenantId, purchaseId: id },
-          _sum: { amount: true },
-        });
-        const due = purchase.total.minus(dec(paid._sum.amount ?? 0));
+        const [paid, rets] = await Promise.all([
+          tx.purchasePayment.aggregate({
+            where: { tenantId, purchaseId: id },
+            _sum: { amount: true },
+          }),
+          tx.purchaseReturn.findMany({ where: { tenantId, purchaseId: id } }),
+        ]);
+        const due = this.figures({
+          total: purchase.total,
+          payments: [{ amount: dec(paid._sum.amount ?? 0) }],
+          returns: rets,
+        }).due;
         if (due.lte(0)) throw conflict('nothing_due', 'Cet achat est déjà soldé.');
         if (amount.gt(due)) {
           throw fail(
@@ -424,9 +471,275 @@ export class PurchasesService {
     }
   }
 
+  // ───────────── Retours fournisseur et annulation ─────────────
+
+  async createReturn(
+    auth: AuthContext,
+    purchaseId: string,
+    dto: CreatePurchaseReturnDto,
+    key: string | undefined,
+  ) {
+    if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
+    return this.runReturn(auth, purchaseId, key, dto.reason, dto.refundAccountId, false, dto.items);
+  }
+
+  async voidPurchase(
+    auth: AuthContext,
+    purchaseId: string,
+    dto: VoidPurchaseDto,
+    key: string | undefined,
+  ) {
+    if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
+    return this.runReturn(auth, purchaseId, key, dto.reason, dto.refundAccountId, true, null);
+  }
+
+  private async runReturn(
+    auth: AuthContext,
+    purchaseId: string,
+    key: string,
+    reason: string,
+    refundAccountId: string | undefined,
+    isVoid: boolean,
+    requested: Array<{ variantId: string; quantity: string }> | null,
+  ) {
+    const run = () =>
+      this.prisma.withTenant(auth.tenantId, (tx) =>
+        this.returnInTx(
+          tx,
+          auth,
+          purchaseId,
+          key,
+          reason.trim(),
+          refundAccountId,
+          isVoid,
+          requested,
+        ),
+      );
+    try {
+      return await run();
+    } catch (e) {
+      if (isP2002(e)) return run();
+      throw e;
+    }
+  }
+
+  private async returnInTx(
+    tx: TenantTransaction,
+    auth: AuthContext,
+    purchaseId: string,
+    key: string,
+    reason: string,
+    refundAccountId: string | undefined,
+    isVoid: boolean,
+    requested: Array<{ variantId: string; quantity: string }> | null,
+  ) {
+    const tenantId = auth.tenantId;
+    if (reason.length === 0) throw fail('reason_required', 'Le motif est obligatoire.');
+    const prior = await tx.purchaseReturn.findFirst({ where: { tenantId, idempotencyKey: key } });
+    if (prior) {
+      if (prior.purchaseId !== purchaseId || prior.isVoid !== isVoid) {
+        throw fail(
+          'idempotency_conflict',
+          'Cette Idempotency-Key a déjà servi pour une autre opération.',
+        );
+      }
+      return { ...(await this.getIn(tx, auth, purchaseId)), replayed: true };
+    }
+    const purchase = await tx.purchase.findFirst({
+      where: { id: purchaseId, tenantId },
+      include: purchaseInclude,
+    });
+    if (!purchase) throw new NotFoundException('Achat introuvable');
+    this.assertBranch(auth, purchase.branchId);
+    // Les tables d'achat sont en ajout seul : on sérialise les opérations en verrouillant le fournisseur.
+    await tx.$queryRaw`SELECT id FROM suppliers
+      WHERE id = ${purchase.supplierId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+    const fresh = await tx.purchase.findFirstOrThrow({
+      where: { id: purchaseId, tenantId },
+      include: purchaseInclude,
+    });
+    if (fresh.returns.some((r) => r.isVoid)) {
+      throw conflict('purchase_voided', 'Cet achat est déjà annulé.');
+    }
+
+    // Quantités encore retournables par article.
+    const remaining = new Map<string, Prisma.Decimal>();
+    const unitCost = new Map<string, Prisma.Decimal>();
+    for (const it of fresh.items) {
+      remaining.set(it.variantId, (remaining.get(it.variantId) ?? dec(0)).plus(it.quantity));
+      unitCost.set(it.variantId, it.unitCost);
+    }
+    for (const r of fresh.returns) {
+      for (const it of r.items) {
+        remaining.set(it.variantId, (remaining.get(it.variantId) ?? dec(0)).minus(it.quantity));
+      }
+    }
+    const wanted: Array<{ variantId: string; qty: Prisma.Decimal }> = [];
+    if (isVoid) {
+      for (const [variantId, qty] of remaining) if (qty.gt(0)) wanted.push({ variantId, qty });
+      if (wanted.length === 0) {
+        throw conflict('nothing_to_return', 'Tout a déjà été retourné.');
+      }
+    } else {
+      const seen = new Set<string>();
+      for (const it of requested ?? []) {
+        if (seen.has(it.variantId)) {
+          throw fail('duplicate_item', 'Un article ne peut figurer qu’une fois par retour.');
+        }
+        seen.add(it.variantId);
+        const qty = dec(it.quantity);
+        if (qty.lte(0)) throw fail('invalid_quantity', 'La quantité doit être > 0.');
+        const left = remaining.get(it.variantId);
+        if (!left) throw fail('item_not_in_purchase', 'Article absent de cet achat.');
+        if (qty.gt(left)) {
+          throw fail(
+            'return_exceeds_purchased',
+            `Quantité retournée (${qtyOut(qty)}) supérieure au restant (${qtyOut(left)}).`,
+          );
+        }
+        wanted.push({ variantId: it.variantId, qty });
+      }
+    }
+
+    let value = dec(0);
+    const lines = wanted.map((w) => {
+      const cost = unitCost.get(w.variantId)!;
+      const lineTotal = roundMoney(w.qty.mul(cost));
+      value = value.plus(lineTotal);
+      return { ...w, cost, lineTotal };
+    });
+    if (value.lte(0)) throw fail('total_must_be_positive', 'La valeur retournée doit être > 0.');
+
+    // La valeur retournée efface d'abord la dette ; le reste est remboursé par le fournisseur.
+    const { due } = this.figures(fresh);
+    const debtReduction = Prisma.Decimal.min(due, value);
+    const refund = value.minus(debtReduction);
+    if (refund.gt(0) && !refundAccountId) {
+      throw fail(
+        'refund_account_required',
+        `Le fournisseur doit rembourser ${money(refund)} : indiquez le compte à créditer.`,
+      );
+    }
+    if (refund.lte(0) && refundAccountId) {
+      throw fail('refund_not_expected', 'Aucun remboursement attendu : retirez le compte.');
+    }
+
+    const branch = await tx.branch.findFirstOrThrow({
+      where: { id: purchase.branchId, tenantId },
+    });
+    const seq = await tx.$queryRaw<Array<{ last_value: number }>>`
+      INSERT INTO document_sequences (tenant_id, branch_id, kind, last_value)
+      VALUES (${tenantId}::uuid, ${branch.id}::uuid, 'purchase_return', 1)
+      ON CONFLICT (tenant_id, branch_id, kind)
+      DO UPDATE SET last_value = document_sequences.last_value + 1
+      RETURNING last_value`;
+    const number = `RA-${branch.code}-${String(seq[0].last_value).padStart(6, '0')}`;
+
+    const ret = await tx.purchaseReturn.create({
+      data: {
+        tenantId,
+        purchaseId,
+        branchId: branch.id,
+        supplierId: purchase.supplierId,
+        number,
+        isVoid,
+        reason,
+        total: value,
+        debtReduction,
+        refundAmount: refund,
+        refundAccountId: refund.gt(0) ? refundAccountId! : null,
+        idempotencyKey: key,
+        actorUserId: auth.userId,
+      },
+    });
+    await tx.purchaseReturnItem.createMany({
+      data: lines.map((l) => ({
+        tenantId,
+        returnId: ret.id,
+        variantId: l.variantId,
+        quantity: l.qty,
+        unitCost: l.cost,
+        lineTotal: l.lineTotal,
+      })),
+    });
+    await tx.supplierLedgerEntry.create({
+      data: {
+        tenantId,
+        supplierId: purchase.supplierId,
+        type: 'return',
+        amount: value.neg(),
+        purchaseId,
+        note: number,
+        actorUserId: auth.userId,
+      },
+    });
+    if (refund.gt(0)) {
+      await postAccountTransaction(tx, {
+        tenantId,
+        accountId: refundAccountId!,
+        kind: 'supplier_refund',
+        amount: refund,
+        refType: 'purchase_return',
+        refId: ret.id,
+        note: number,
+        actorUserId: auth.userId,
+      });
+      await tx.supplierLedgerEntry.create({
+        data: {
+          tenantId,
+          supplierId: purchase.supplierId,
+          type: 'refund',
+          amount: refund,
+          purchaseId,
+          accountId: refundAccountId!,
+          note: number,
+          actorUserId: auth.userId,
+        },
+      });
+    }
+
+    // Stock : sortie par ligne suivie (ordre stable) ; échoue si la marchandise a déjà été vendue.
+    const variants = await tx.productVariant.findMany({
+      where: { tenantId, id: { in: lines.map((l) => l.variantId) } },
+      include: { product: true },
+    });
+    const tracked = new Set(variants.filter((v) => v.product.trackStock).map((v) => v.id));
+    for (const l of [...lines].sort((a, b) => a.variantId.localeCompare(b.variantId))) {
+      if (!tracked.has(l.variantId)) continue;
+      await this.stock.applyMovement(tx, auth, {
+        branchId: branch.id,
+        variantId: l.variantId,
+        type: 'supplier_return',
+        delta: l.qty.neg(),
+        unitCost: l.cost,
+        reference: number,
+        reason,
+      });
+    }
+
+    await this.audit.record(tx, {
+      tenantId,
+      actorUserId: auth.userId,
+      deviceId: auth.deviceId,
+      branchId: branch.id,
+      action: isVoid ? 'purchase.voided' : 'purchase.returned',
+      entityType: 'purchase',
+      entityId: purchaseId,
+      after: {
+        number: purchase.number,
+        return: number,
+        total: money(value),
+        debtReduction: money(debtReduction),
+        refund: money(refund),
+        reason,
+      },
+    });
+    return { ...(await this.getIn(tx, auth, purchaseId)), replayed: false };
+  }
+
   // ───────────── Lecture ─────────────
 
-  private async getIn(tx: TenantTransaction, auth: AuthContext, id: string) {
+  async getIn(tx: TenantTransaction, auth: AuthContext, id: string) {
     const p = await tx.purchase.findFirst({
       where: { id, tenantId: auth.tenantId },
       include: purchaseInclude,
@@ -460,7 +773,7 @@ export class PurchasesService {
       const [rows, total] = await Promise.all([
         tx.purchase.findMany({
           where,
-          include: { supplier: true, payments: true },
+          include: { supplier: true, payments: true, returns: true },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           ...pageArgs(q),
         }),
@@ -468,15 +781,21 @@ export class PurchasesService {
       ]);
       return {
         items: rows.map((p) => {
-          const paid = p.payments.reduce((a, x) => a.plus(x.amount), dec(0));
+          const f = this.figures(p);
           return {
             id: p.id,
             number: p.number,
             invoiceRef: p.invoiceRef,
             supplier: { id: p.supplier.id, name: p.supplier.name },
             total: money(p.total),
-            paid: money(paid),
-            due: money(p.total.minus(paid)),
+            paid: money(f.paid),
+            returned: money(f.returned),
+            due: money(f.due),
+            status: p.returns.some((r) => r.isVoid)
+              ? 'voided'
+              : p.returns.length > 0
+                ? 'returned'
+                : 'active',
             createdAt: p.createdAt,
           };
         }),

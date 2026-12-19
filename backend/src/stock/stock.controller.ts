@@ -25,7 +25,9 @@ import {
   OpenCountDto,
   SetCountItemsDto,
 } from './dto/stock.dto';
+import { CreateTransferDto, TransferListQuery } from './dto/transfers.dto';
 import { StockService } from './stock.service';
+import { TransfersService } from './transfers.service';
 
 @ApiTags('stock')
 @ApiBearerAuth()
@@ -34,7 +36,30 @@ export class StockController {
   constructor(
     private readonly stock: StockService,
     private readonly counts: CountsService,
+    private readonly transfers: TransfersService,
   ) {}
+
+  @Post('stock-transfers')
+  @RequirePermissions('inventory.adjust')
+  createTransfer(
+    @CurrentAuth() auth: AuthContext,
+    @Body() dto: CreateTransferDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.transfers.create(auth, dto, key);
+  }
+
+  @Get('stock-transfers')
+  @RequirePermissions('inventory.view')
+  listTransfers(@CurrentAuth() auth: AuthContext, @Query() q: TransferListQuery) {
+    return this.transfers.list(auth, q);
+  }
+
+  @Get('stock-transfers/:id')
+  @RequirePermissions('inventory.view')
+  getTransfer(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.transfers.get(auth, id);
+  }
 
   /**
    * Rejouable via l'en-tête `Idempotency-Key` : 201 à la création, 200 si la même clé a déjà produit

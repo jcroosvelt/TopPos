@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
-import { pageArgs } from '../common/pagination';
+import { pageArgs, PageQuery } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
@@ -18,6 +18,7 @@ import {
   CreateAccountDto,
   CreateCategoryDto,
   CreateExpenseDto,
+  CreateTransferDto,
   ExpenseListQuery,
   SummaryQuery,
   UpdateAccountDto,
@@ -489,6 +490,141 @@ export class FinanceService {
         accountsTotal: money(accounts.reduce((a, x) => a.plus(dec(x.balance)), dec(0))),
         notice:
           'Synthèse de gestion estimative : elle ne remplace pas une comptabilité réglementaire.',
+      };
+    });
+  }
+
+  // ───────────── Virements entre comptes ─────────────
+
+  async transfer(auth: AuthContext, dto: CreateTransferDto, key: string | undefined) {
+    if (!key || !IDEMPOTENCY_KEY.test(key)) {
+      throw fail(
+        'idempotency_key_required',
+        'En-tête Idempotency-Key obligatoire (8 à 128 caractères : lettres, chiffres, . _ : -).',
+      );
+    }
+    const amount = parseAmount(dto.amount, 'Virement');
+    if (dto.fromAccountId === dto.toAccountId) {
+      throw fail('same_account', 'Les comptes source et destination doivent différer.');
+    }
+    const run = () =>
+      this.prisma.withTenant(auth.tenantId, async (tx) => {
+        const tenantId = auth.tenantId;
+        const prior = await tx.accountTransfer.findFirst({
+          where: { tenantId, idempotencyKey: key },
+        });
+        if (prior) {
+          if (
+            prior.fromAccountId !== dto.fromAccountId ||
+            prior.toAccountId !== dto.toAccountId ||
+            !prior.amount.equals(amount)
+          ) {
+            throw fail(
+              'idempotency_conflict',
+              'Cette Idempotency-Key a déjà servi pour une autre opération.',
+            );
+          }
+          return { ...this.presentTransfer(prior), replayed: true };
+        }
+        // Verrou des deux comptes (ordre stable) : le contrôle du solde ne peut pas être doublé.
+        const ids = [dto.fromAccountId, dto.toAccountId].sort();
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM financial_accounts
+          WHERE tenant_id = ${tenantId}::uuid AND id IN (${ids[0]}::uuid, ${ids[1]}::uuid)
+          ORDER BY id FOR UPDATE`;
+        if (locked.length !== 2) throw new NotFoundException('Compte introuvable');
+        const from = await tx.financialAccount.findFirstOrThrow({
+          where: { id: dto.fromAccountId, tenantId },
+        });
+        const moved = await tx.financialTransaction.aggregate({
+          where: { tenantId, accountId: from.id },
+          _sum: { amount: true },
+        });
+        const balance = from.openingBalance.plus(dec(moved._sum.amount ?? 0));
+        if (balance.lt(amount)) {
+          throw conflict(
+            'insufficient_funds',
+            `Solde insuffisant sur « ${from.name} » (${money(balance)}).`,
+          );
+        }
+        const row = await tx.accountTransfer.create({
+          data: {
+            tenantId,
+            fromAccountId: dto.fromAccountId,
+            toAccountId: dto.toAccountId,
+            amount,
+            note: dto.note?.trim() ?? null,
+            idempotencyKey: key,
+            actorUserId: auth.userId,
+          },
+        });
+        await postAccountTransaction(tx, {
+          tenantId,
+          accountId: dto.fromAccountId,
+          kind: 'transfer_out',
+          amount: amount.neg(),
+          refType: 'transfer',
+          refId: row.id,
+          note: dto.note?.trim() ?? null,
+          actorUserId: auth.userId,
+        });
+        await postAccountTransaction(tx, {
+          tenantId,
+          accountId: dto.toAccountId,
+          kind: 'transfer_in',
+          amount,
+          refType: 'transfer',
+          refId: row.id,
+          note: dto.note?.trim() ?? null,
+          actorUserId: auth.userId,
+        });
+        await this.audit.record(tx, {
+          tenantId,
+          actorUserId: auth.userId,
+          deviceId: auth.deviceId,
+          branchId: auth.branchId ?? null,
+          action: 'finance.transfer',
+          entityType: 'account_transfer',
+          entityId: row.id,
+          after: { from: dto.fromAccountId, to: dto.toAccountId, amount: money(amount) },
+        });
+        return { ...this.presentTransfer(row), replayed: false };
+      });
+    try {
+      return await run();
+    } catch (e) {
+      if (isP2002(e)) return run();
+      throw e;
+    }
+  }
+
+  private presentTransfer(t: Prisma.AccountTransferGetPayload<object>) {
+    return {
+      id: t.id,
+      fromAccountId: t.fromAccountId,
+      toAccountId: t.toAccountId,
+      amount: money(t.amount),
+      note: t.note,
+      createdAt: t.createdAt,
+    };
+  }
+
+  async listTransfers(auth: AuthContext, q: PageQuery) {
+    return this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const where = { tenantId: auth.tenantId };
+      const [rows, total] = await Promise.all([
+        tx.accountTransfer.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          ...pageArgs(q),
+        }),
+        tx.accountTransfer.count({ where }),
+      ]);
+      return {
+        items: rows.map((r) => this.presentTransfer(r)),
+        page: q.page,
+        pageSize: q.pageSize,
+        total,
       };
     });
   }

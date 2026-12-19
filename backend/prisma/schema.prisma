@@ -102,48 +102,55 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  businesses        Business[]
-  branches          Branch[]
-  devices           Device[]
-  memberships       Membership[]
-  users             User[]
-  units             Unit[]
-  categories        Category[]
-  brands            Brand[]
-  suppliers         Supplier[]
-  products          Product[]
-  variants          ProductVariant[]
-  barcodes          Barcode[]
-  inventories       Inventory[]
-  stockMovements    StockMovement[]
-  stockCounts       StockCount[]
-  paymentMethods    PaymentMethod[]
-  cashSessions      CashSession[]
-  cashMovements     CashMovement[]
-  sales             Sale[]
-  customers         Customer[]
-  customerLedger    CustomerLedgerEntry[]
-  finAccounts       FinancialAccount[]
-  finTransactions   FinancialTransaction[]
-  supplierLedger    SupplierLedgerEntry[]
-  purchases         Purchase[]
-  purchaseItems     PurchaseItem[]
-  purchasePayments  PurchasePayment[]
-  expenseCategories ExpenseCategory[]
-  expenses          Expense[]
-  saleLines         SaleLine[]
-  salePayments      SalePayment[]
-  saleReturns       SaleReturn[]
-  saleReturnLines   SaleReturnLine[]
-  docSequences      DocumentSequence[]
-  stockCountItems   StockCountItem[]
-  roles             Role[]
-  rolePermissions   RolePermission[]
-  userPermissions   UserPermission[]
-  refreshSessions   RefreshSession[]
-  auditLogs         AuditLog[]
-  syncOperations    SyncOperation[]
-  installation      Installation?
+  businesses          Business[]
+  branches            Branch[]
+  devices             Device[]
+  memberships         Membership[]
+  users               User[]
+  units               Unit[]
+  categories          Category[]
+  brands              Brand[]
+  suppliers           Supplier[]
+  products            Product[]
+  variants            ProductVariant[]
+  barcodes            Barcode[]
+  inventories         Inventory[]
+  stockMovements      StockMovement[]
+  stockCounts         StockCount[]
+  paymentMethods      PaymentMethod[]
+  cashSessions        CashSession[]
+  cashMovements       CashMovement[]
+  sales               Sale[]
+  customers           Customer[]
+  customerLedger      CustomerLedgerEntry[]
+  finAccounts         FinancialAccount[]
+  finTransactions     FinancialTransaction[]
+  supplierLedger      SupplierLedgerEntry[]
+  purchases           Purchase[]
+  purchaseItems       PurchaseItem[]
+  purchasePayments    PurchasePayment[]
+  purchaseReturns     PurchaseReturn[]
+  purchaseReturnItems PurchaseReturnItem[]
+  accountTransfers    AccountTransfer[]
+  stockTransfers      StockTransfer[]
+  stockTransferItems  StockTransferItem[]
+  purchaseOrders      PurchaseOrder[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  expenseCategories   ExpenseCategory[]
+  expenses            Expense[]
+  saleLines           SaleLine[]
+  salePayments        SalePayment[]
+  saleReturns         SaleReturn[]
+  saleReturnLines     SaleReturnLine[]
+  docSequences        DocumentSequence[]
+  stockCountItems     StockCountItem[]
+  roles               Role[]
+  rolePermissions     RolePermission[]
+  userPermissions     UserPermission[]
+  refreshSessions     RefreshSession[]
+  auditLogs           AuditLog[]
+  syncOperations      SyncOperation[]
+  installation        Installation?
 
   @@map("tenants")
 }
@@ -179,19 +186,23 @@ model Branch {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  business       Business           @relation(fields: [tenantId, businessId], references: [tenantId, id], onDelete: Restrict)
-  devices        Device[]
-  memberships    Membership[]
-  syncOperations SyncOperation[]
-  inventories    Inventory[]
-  stockMovements StockMovement[]
-  stockCounts    StockCount[]
-  cashSessions   CashSession[]
-  sales          Sale[]
-  purchases      Purchase[]
-  expenses       Expense[]
-  docSequences   DocumentSequence[]
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  business        Business           @relation(fields: [tenantId, businessId], references: [tenantId, id], onDelete: Restrict)
+  devices         Device[]
+  memberships     Membership[]
+  syncOperations  SyncOperation[]
+  inventories     Inventory[]
+  stockMovements  StockMovement[]
+  stockCounts     StockCount[]
+  cashSessions    CashSession[]
+  sales           Sale[]
+  purchases       Purchase[]
+  purchaseReturns PurchaseReturn[]
+  transfersOut    StockTransfer[]    @relation("TransferFrom")
+  transfersIn     StockTransfer[]    @relation("TransferTo")
+  purchaseOrders  PurchaseOrder[]
+  expenses        Expense[]
+  docSequences    DocumentSequence[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -577,10 +588,12 @@ model Supplier {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant    Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  products  Product[]
-  purchases Purchase[]
-  ledger    SupplierLedgerEntry[]
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products        Product[]
+  purchases       Purchase[]
+  ledger          SupplierLedgerEntry[]
+  purchaseReturns PurchaseReturn[]
+  purchaseOrders  PurchaseOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -638,14 +651,17 @@ model ProductVariant {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  product        Product          @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
-  barcodes       Barcode[]
-  inventories    Inventory[]
-  stockMovements StockMovement[]
-  countItems     StockCountItem[]
-  saleLines      SaleLine[]
-  purchaseItems  PurchaseItem[]
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  product             Product              @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  barcodes            Barcode[]
+  inventories         Inventory[]
+  stockMovements      StockMovement[]
+  countItems          StockCountItem[]
+  saleLines           SaleLine[]
+  purchaseItems       PurchaseItem[]
+  purchaseReturnItems PurchaseReturnItem[]
+  stockTransferItems  StockTransferItem[]
+  purchaseOrderItems  PurchaseOrderItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, sku])
@@ -678,6 +694,9 @@ enum StockMovementType {
   loss
   damage
   count_correction
+  supplier_return
+  transfer_out
+  transfer_in
 }
 
 enum StockCountStatus {
@@ -1101,6 +1120,9 @@ model FinancialAccount {
   customerEntries  CustomerLedgerEntry[]
   supplierEntries  SupplierLedgerEntry[]
   purchasePayments PurchasePayment[]
+  purchaseReturns  PurchaseReturn[]
+  transfersFrom    AccountTransfer[]      @relation("AccountFrom")
+  transfersTo      AccountTransfer[]      @relation("AccountTo")
   expenses         Expense[]
 
   @@unique([tenantId, id])
@@ -1172,6 +1194,8 @@ model Purchase {
   items    PurchaseItem[]
   payments PurchasePayment[]
   ledger   SupplierLedgerEntry[]
+  returns  PurchaseReturn[]
+  orders   PurchaseOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -1262,4 +1286,157 @@ model Expense {
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, expenseDate])
   @@map("expenses")
+}
+
+model PurchaseReturn {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  purchaseId      String   @map("purchase_id") @db.Uuid
+  branchId        String   @map("branch_id") @db.Uuid
+  supplierId      String   @map("supplier_id") @db.Uuid
+  number          String   @db.VarChar(40)
+  isVoid          Boolean  @default(false) @map("is_void")
+  reason          String   @db.VarChar(300)
+  total           Decimal  @db.Decimal(18, 4)
+  debtReduction   Decimal  @map("debt_reduction") @db.Decimal(18, 4)
+  refundAmount    Decimal  @default(0) @map("refund_amount") @db.Decimal(18, 4)
+  refundAccountId String?  @map("refund_account_id") @db.Uuid
+  idempotencyKey  String   @map("idempotency_key") @db.VarChar(128)
+  actorUserId     String?  @map("actor_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchase      Purchase             @relation(fields: [tenantId, purchaseId], references: [tenantId, id], onDelete: Restrict, map: "purchase_returns_purchase_fkey")
+  branch        Branch               @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, map: "purchase_returns_branch_fkey")
+  supplier      Supplier             @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, map: "purchase_returns_supplier_fkey")
+  refundAccount FinancialAccount?    @relation(fields: [tenantId, refundAccountId], references: [tenantId, id], onDelete: Restrict, map: "purchase_returns_account_fkey")
+  items         PurchaseReturnItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, purchaseId])
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnItem {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  returnId  String  @map("return_id") @db.Uuid
+  variantId String  @map("variant_id") @db.Uuid
+  quantity  Decimal @db.Decimal(18, 3)
+  unitCost  Decimal @map("unit_cost") @db.Decimal(18, 4)
+  lineTotal Decimal @map("line_total") @db.Decimal(18, 4)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  return  PurchaseReturn @relation(fields: [tenantId, returnId], references: [tenantId, id], onDelete: Restrict, map: "purchase_return_items_return_fkey")
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict, map: "purchase_return_items_variant_fkey")
+
+  @@index([tenantId, returnId])
+  @@map("purchase_return_items")
+}
+
+model AccountTransfer {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  fromAccountId  String   @map("from_account_id") @db.Uuid
+  toAccountId    String   @map("to_account_id") @db.Uuid
+  amount         Decimal  @db.Decimal(18, 4)
+  note           String?  @db.VarChar(300)
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(128)
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  from   FinancialAccount @relation("AccountFrom", fields: [tenantId, fromAccountId], references: [tenantId, id], onDelete: Restrict, map: "account_transfers_from_fkey")
+  to     FinancialAccount @relation("AccountTo", fields: [tenantId, toAccountId], references: [tenantId, id], onDelete: Restrict, map: "account_transfers_to_fkey")
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("account_transfers")
+}
+
+model StockTransfer {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  number         String   @db.VarChar(40)
+  fromBranchId   String   @map("from_branch_id") @db.Uuid
+  toBranchId     String   @map("to_branch_id") @db.Uuid
+  note           String?  @db.VarChar(300)
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(128)
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  from   Branch              @relation("TransferFrom", fields: [tenantId, fromBranchId], references: [tenantId, id], onDelete: Restrict, map: "stock_transfers_from_fkey")
+  to     Branch              @relation("TransferTo", fields: [tenantId, toBranchId], references: [tenantId, id], onDelete: Restrict, map: "stock_transfers_to_fkey")
+  items  StockTransferItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  transferId String  @map("transfer_id") @db.Uuid
+  variantId  String  @map("variant_id") @db.Uuid
+  quantity   Decimal @db.Decimal(18, 3)
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  transfer StockTransfer  @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, map: "stock_transfer_items_transfer_fkey")
+  variant  ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict, map: "stock_transfer_items_variant_fkey")
+
+  @@index([tenantId, transferId])
+  @@map("stock_transfer_items")
+}
+
+model PurchaseOrder {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String    @map("tenant_id") @db.Uuid
+  branchId           String    @map("branch_id") @db.Uuid
+  supplierId         String    @map("supplier_id") @db.Uuid
+  number             String    @db.VarChar(40)
+  status             String    @default("draft") @db.VarChar(12)
+  expectedDate       DateTime? @map("expected_date") @db.Date
+  note               String?   @db.VarChar(300)
+  total              Decimal   @db.Decimal(18, 4)
+  receivedPurchaseId String?   @map("received_purchase_id") @db.Uuid
+  idempotencyKey     String    @map("idempotency_key") @db.VarChar(128)
+  version            Int       @default(1)
+  actorUserId        String?   @map("actor_user_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch           Branch              @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, map: "purchase_orders_branch_fkey")
+  supplier         Supplier            @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, map: "purchase_orders_supplier_fkey")
+  receivedPurchase Purchase?           @relation(fields: [tenantId, receivedPurchaseId], references: [tenantId, id], onDelete: Restrict, map: "purchase_orders_purchase_fkey")
+  items            PurchaseOrderItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, supplierId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  orderId   String  @map("order_id") @db.Uuid
+  position  Int     @default(0)
+  variantId String  @map("variant_id") @db.Uuid
+  quantity  Decimal @db.Decimal(18, 3)
+  unitCost  Decimal @map("unit_cost") @db.Decimal(18, 4)
+  lineTotal Decimal @map("line_total") @db.Decimal(18, 4)
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  order   PurchaseOrder  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, map: "purchase_order_items_order_fkey")
+  variant ProductVariant @relation(fields: [tenantId, variantId], references: [tenantId, id], onDelete: Restrict, map: "purchase_order_items_variant_fkey")
+
+  @@index([tenantId, orderId])
+  @@map("purchase_order_items")
 }

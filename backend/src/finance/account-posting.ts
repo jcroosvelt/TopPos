@@ -12,7 +12,15 @@ export async function postAccountTransaction(
   input: {
     tenantId: string;
     accountId: string;
-    kind: 'supplier_payment' | 'customer_payment' | 'expense' | 'expense_void' | 'adjustment';
+    kind:
+      | 'supplier_payment'
+      | 'customer_payment'
+      | 'expense'
+      | 'expense_void'
+      | 'adjustment'
+      | 'supplier_refund'
+      | 'transfer_in'
+      | 'transfer_out';
     amount: Prisma.Decimal;
     refType?: string;
     refId?: string;

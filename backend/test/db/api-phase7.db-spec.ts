@@ -1,0 +1,573 @@
+import { ApiHarness, Tenant, uniq } from './api-harness';
+
+describe('API complément — retours fournisseur, virements, transferts de stock, bons de commande (PostgreSQL réel, RLS active)', () => {
+  const h = new ApiHarness();
+  let acme: Tenant;
+  let globex: Tenant;
+  let owner: string;
+  let gOwner: string;
+  let branchId: string;
+  let unitPce: string;
+
+  const key = () => `k-${uniq()}-abcdef`;
+
+  async function product(cost: string, stock: string | null, br = branchId) {
+    const res = await h
+      .post(owner, '/products', {
+        name: `Article ${uniq()}`,
+        unitId: unitPce,
+        variants: [{ salePrice: '30.00', costPrice: cost }],
+      })
+      .expect(201);
+    const v = res.body.variants[0].id as string;
+    if (stock) {
+      await h
+        .post(owner, '/stock/movements', {
+          branchId: br,
+          variantId: v,
+          type: 'initial',
+          quantity: stock,
+        })
+        .expect(201);
+    }
+    return v;
+  }
+  const stockOf = async (variantId: string, br = branchId) =>
+    (await h.get(owner, `/stock/balances?branchId=${br}&variantId=${variantId}`).expect(200)).body
+      .items[0]?.quantity;
+  const supplier = async () =>
+    (await h.post(owner, '/suppliers', { name: `Fournisseur ${uniq()}` }).expect(201)).body
+      .id as string;
+  async function account(opening = '0') {
+    return (
+      await h
+        .post(owner, '/finance/accounts', {
+          name: `Compte ${uniq()}`,
+          kind: 'bank',
+          openingBalance: opening,
+        })
+        .expect(201)
+    ).body as { id: string };
+  }
+  const accBalance = async (id: string) =>
+    (
+      (await h.get(owner, '/finance/accounts').expect(200)).body as Array<{
+        id: string;
+        balance: string;
+      }>
+    ).find((a) => a.id === id)!.balance;
+  const supplierBalance = async (id: string) =>
+    (
+      (await h.get(owner, '/supplier-balances').expect(200)).body as Array<{
+        id: string;
+        balance: string;
+      }>
+    ).find((b) => b.id === id)!.balance;
+
+  async function purchase(
+    supplierId: string,
+    v: string,
+    qty: string,
+    cost: string,
+    paid?: { accountId: string; amount: string },
+  ) {
+    return (
+      await h
+        .post(owner, '/purchases', {
+          supplierId,
+          branchId,
+          items: [{ variantId: v, quantity: qty, unitCost: cost }],
+          payments: paid ? [paid] : undefined,
+        })
+        .set('Idempotency-Key', key())
+        .expect(201)
+    ).body;
+  }
+
+  beforeAll(async () => {
+    await h.start();
+    acme = await h.provision('acme7');
+    globex = await h.provision('globex7');
+    owner = await h.activate(acme);
+    gOwner = await h.activate(globex);
+    branchId = (await h.get(owner, '/branches').expect(200)).body[0].id;
+    unitPce = (await h.get(owner, '/units').expect(200)).body.find(
+      (u: { code: string }) => u.code === 'pce',
+    ).id;
+  });
+
+  afterAll(async () => {
+    await h.stop();
+  });
+
+  describe('retours fournisseur et annulation d’achat', () => {
+    it('annulation d’un achat partiellement payé : dette effacée, reste remboursé, stock sorti, rejeu sans effet', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const acc = await account('1000.00');
+      const p = await purchase(s, v, '10', '10.00', { accountId: acc.id, amount: '30.00' });
+      expect(p.due).toBe('70.0000');
+      expect(await stockOf(v)).toBe('10.000');
+      expect(await accBalance(acc.id)).toBe('970.0000');
+
+      const k = key();
+      const body = { reason: 'Mauvaise livraison', refundAccountId: acc.id };
+      const res = await h
+        .post(owner, `/purchases/${p.id}/void`, body)
+        .set('Idempotency-Key', k)
+        .expect(201);
+      expect(res.body.status).toBe('voided');
+      expect(res.body.due).toBe('0.0000');
+      expect(res.body.paid).toBe('0.0000');
+      expect(res.body.returns[0]).toMatchObject({
+        isVoid: true,
+        total: '100.0000',
+        debtReduction: '70.0000',
+        refundAmount: '30.0000',
+      });
+      expect(await stockOf(v)).toBe('0.000');
+      expect(await accBalance(acc.id)).toBe('1000.0000');
+      expect(await supplierBalance(s)).toBe('0.0000');
+
+      const replay = await h
+        .post(owner, `/purchases/${p.id}/void`, body)
+        .set('Idempotency-Key', k)
+        .expect(201);
+      expect(replay.body.replayed).toBe(true);
+      expect(await accBalance(acc.id)).toBe('1000.0000');
+
+      const again = await h
+        .post(owner, `/purchases/${p.id}/void`, body)
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(again.body.error.code).toBe('purchase_voided');
+      const pay = await h
+        .post(owner, `/purchases/${p.id}/payments`, { accountId: acc.id, amount: '1.00' })
+        .set('Idempotency-Key', key());
+      expect(pay.status).toBe(409);
+    });
+
+    it('retour partiel : réduit la dette sans rien rembourser ; quantités bornées', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const p = await purchase(s, v, '10', '10.00');
+      expect(await supplierBalance(s)).toBe('100.0000');
+      const r = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'Défaut',
+          items: [{ variantId: v, quantity: '4' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      expect(r.body.status).toBe('returned');
+      expect(r.body.returned).toBe('40.0000');
+      expect(r.body.due).toBe('60.0000');
+      expect(await supplierBalance(s)).toBe('60.0000');
+      expect(await stockOf(v)).toBe('6.000');
+
+      const over = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: v, quantity: '6.001' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(over.body.error.code).toBe('return_exceeds_purchased');
+      const unknown = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: await product('1.00', null), quantity: '1' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(unknown.body.error.code).toBe('item_not_in_purchase');
+      // Le solde de la dette tient compte du retour : on ne peut pas payer plus que le reste dû.
+      const acc = await account('500.00');
+      const tooMuch = await h
+        .post(owner, `/purchases/${p.id}/payments`, { accountId: acc.id, amount: '60.01' })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(tooMuch.body.error.code).toBe('payment_exceeds_due');
+    });
+
+    it('achat soldé : le retour exige un compte de remboursement ; marchandise déjà vendue : refus', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const acc = await account('500.00');
+      const p = await purchase(s, v, '2', '10.00', { accountId: acc.id, amount: '20.00' });
+      const noAcc = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: v, quantity: '1' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(noAcc.body.error.code).toBe('refund_account_required');
+      const ok = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: v, quantity: '1' }],
+          refundAccountId: acc.id,
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      expect(ok.body.refunded).toBe('10.0000');
+      expect(ok.body.due).toBe('0.0000');
+      expect(await accBalance(acc.id)).toBe('490.0000');
+
+      // Sortie du stock par un autre moyen : le retour ne peut pas rendre le solde négatif.
+      await h
+        .post(owner, '/stock/movements', {
+          branchId,
+          variantId: v,
+          type: 'loss',
+          quantity: '1',
+          reason: 'perte',
+        })
+        .expect(201);
+      const blocked = await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: v, quantity: '1' }],
+          refundAccountId: acc.id,
+        })
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(blocked.body.error.code).toBe('insufficient_stock');
+      expect(await accBalance(acc.id)).toBe('490.0000');
+    });
+
+    it('rapport des achats : retourné et reste dû nets', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const p = await purchase(s, v, '10', '10.00');
+      await h
+        .post(owner, `/purchases/${p.id}/returns`, {
+          reason: 'x',
+          items: [{ variantId: v, quantity: '5' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      const rep = (await h.get(owner, '/reports/purchases?groupBy=supplier').expect(200)).body;
+      const row = rep.rows.find((r: { key: string }) => r.key === s);
+      expect(row).toMatchObject({ total: '100.0000', returned: '50.0000', due: '50.0000' });
+    });
+  });
+
+  describe('virements entre comptes', () => {
+    it('déplace le solde, refuse un solde insuffisant et le même compte, rejeu sans effet', async () => {
+      const a = await account('100.00');
+      const b = await account('0');
+      const k = key();
+      const body = {
+        fromAccountId: a.id,
+        toAccountId: b.id,
+        amount: '60.00',
+        note: 'Dépôt banque',
+      };
+      const r = await h
+        .post(owner, '/finance/transfers', body)
+        .set('Idempotency-Key', k)
+        .expect(201);
+      expect(r.body.amount).toBe('60.0000');
+      expect(await accBalance(a.id)).toBe('40.0000');
+      expect(await accBalance(b.id)).toBe('60.0000');
+      const replay = await h
+        .post(owner, '/finance/transfers', body)
+        .set('Idempotency-Key', k)
+        .expect(201);
+      expect(replay.body.replayed).toBe(true);
+      expect(await accBalance(a.id)).toBe('40.0000');
+      const conflict = await h
+        .post(owner, '/finance/transfers', { ...body, amount: '1.00' })
+        .set('Idempotency-Key', k)
+        .expect(422);
+      expect(conflict.body.error.code).toBe('idempotency_conflict');
+
+      const poor = await h
+        .post(owner, '/finance/transfers', { ...body, amount: '40.01' })
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(poor.body.error.code).toBe('insufficient_funds');
+      const same = await h
+        .post(owner, '/finance/transfers', {
+          fromAccountId: a.id,
+          toAccountId: a.id,
+          amount: '1.00',
+        })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(same.body.error.code).toBe('same_account');
+      const list = await h.get(owner, '/finance/transfers').expect(200);
+      expect(list.body.total).toBeGreaterThanOrEqual(1);
+    });
+
+    it('virements simultanés : jamais plus que le solde', async () => {
+      const a = await account('100.00');
+      const b = await account('0');
+      const res = await Promise.all(
+        [1, 2, 3, 4].map(() =>
+          h
+            .post(owner, '/finance/transfers', {
+              fromAccountId: a.id,
+              toAccountId: b.id,
+              amount: '40.00',
+            })
+            .set('Idempotency-Key', key()),
+        ),
+      );
+      expect(res.filter((r) => r.status === 201)).toHaveLength(2);
+      expect(await accBalance(a.id)).toBe('20.0000');
+      expect(await accBalance(b.id)).toBe('80.0000');
+    });
+
+    it('compte d’une autre entreprise : introuvable', async () => {
+      const a = await account('100.00');
+      const g = (
+        await h.post(gOwner, '/finance/accounts', { name: `G ${uniq()}`, kind: 'cash' }).expect(201)
+      ).body;
+      await h
+        .post(owner, '/finance/transfers', {
+          fromAccountId: a.id,
+          toAccountId: g.id,
+          amount: '1.00',
+        })
+        .set('Idempotency-Key', key())
+        .expect(404);
+    });
+  });
+
+  describe('transferts de stock entre succursales', () => {
+    it('sortie à la source, entrée à destination, journal de mouvements, rejeu sans effet', async () => {
+      const second = (
+        await h
+          .post(owner, '/branches', { code: `T2-${uniq()}`.slice(0, 32), name: 'Dépôt' })
+          .expect(201)
+      ).body.id as string;
+      const v = await product('5.00', '10');
+      const k = key();
+      const body = {
+        fromBranchId: branchId,
+        toBranchId: second,
+        items: [{ variantId: v, quantity: '4' }],
+      };
+      const r = await h.post(owner, '/stock-transfers', body).set('Idempotency-Key', k).expect(201);
+      expect(r.body.number).toMatch(/^T-.+-000001$/);
+      expect(await stockOf(v)).toBe('6.000');
+      expect(await stockOf(v, second)).toBe('4.000');
+      const replay = await h
+        .post(owner, '/stock-transfers', body)
+        .set('Idempotency-Key', k)
+        .expect(201);
+      expect(replay.body.replayed).toBe(true);
+      expect(await stockOf(v)).toBe('6.000');
+
+      const mv = await h.sql<{ type: string; quantity_delta: string }>(
+        `SELECT type::text, quantity_delta FROM stock_movements WHERE tenant_id = $1 AND variant_id = $2 AND reference = $3 ORDER BY quantity_delta`,
+        [acme.tenantId, v, r.body.number],
+      );
+      expect(mv.map((m) => m.type)).toEqual(['transfer_out', 'transfer_in']);
+
+      const poor = await h
+        .post(owner, '/stock-transfers', { ...body, items: [{ variantId: v, quantity: '7' }] })
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(poor.body.error.code).toBe('insufficient_stock');
+      expect(await stockOf(v)).toBe('6.000');
+      expect(await stockOf(v, second)).toBe('4.000');
+      const same = await h
+        .post(owner, '/stock-transfers', { ...body, toBranchId: branchId })
+        .set('Idempotency-Key', key())
+        .expect(422);
+      expect(same.body.error.code).toBe('same_branch');
+      const get = await h.get(owner, `/stock-transfers/${r.body.id}`).expect(200);
+      expect(get.body.items).toHaveLength(1);
+      await h.get(gOwner, `/stock-transfers/${r.body.id}`).expect(404);
+    });
+  });
+
+  describe('bons de commande', () => {
+    it('brouillon → envoyé → reçu (devient un achat) ; annulation ; statuts figés', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const acc = await account('500.00');
+      const k = key();
+      const body = {
+        supplierId: s,
+        branchId,
+        expectedDate: '2027-01-15',
+        items: [{ variantId: v, quantity: '10', unitCost: '8.00' }],
+      };
+      const o = await h.post(owner, '/purchase-orders', body).set('Idempotency-Key', k).expect(201);
+      expect(o.body).toMatchObject({
+        status: 'draft',
+        total: '80.0000',
+        expectedDate: '2027-01-15',
+      });
+      expect(o.body.number).toMatch(/^BC-.+-000001$/);
+      expect(
+        (await h.post(owner, '/purchase-orders', body).set('Idempotency-Key', k).expect(201)).body
+          .replayed,
+      ).toBe(true);
+
+      // Un brouillon ne se reçoit pas.
+      const early = await h
+        .post(owner, `/purchase-orders/${o.body.id}/receive`, {})
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(early.body.error.code).toBe('order_status_conflict');
+      await h.post(owner, `/purchase-orders/${o.body.id}/send`).expect(201);
+      expect(await stockOf(v)).toBeUndefined();
+
+      const rk = key();
+      const rec = await h
+        .post(owner, `/purchase-orders/${o.body.id}/receive`, {
+          invoiceRef: 'F-9',
+          payments: [{ accountId: acc.id, amount: '30.00' }],
+        })
+        .set('Idempotency-Key', rk)
+        .expect(201);
+      expect(rec.body.order.status).toBe('received');
+      expect(rec.body.purchase).toMatchObject({
+        total: '80.0000',
+        paid: '30.0000',
+        due: '50.0000',
+      });
+      expect(await stockOf(v)).toBe('10.000');
+      expect(await accBalance(acc.id)).toBe('470.0000');
+      const replay = await h
+        .post(owner, `/purchase-orders/${o.body.id}/receive`, {
+          invoiceRef: 'F-9',
+          payments: [{ accountId: acc.id, amount: '30.00' }],
+        })
+        .set('Idempotency-Key', rk)
+        .expect(201);
+      expect(replay.body.replayed).toBe(true);
+      expect(await stockOf(v)).toBe('10.000');
+      const twice = await h
+        .post(owner, `/purchase-orders/${o.body.id}/receive`, {})
+        .set('Idempotency-Key', key())
+        .expect(409);
+      expect(twice.body.error.code).toBe('order_status_conflict');
+      await h.post(owner, `/purchase-orders/${o.body.id}/cancel`).expect(409);
+
+      const o2 = await h
+        .post(owner, '/purchase-orders', {
+          ...body,
+          items: [{ variantId: v, quantity: '1', unitCost: '8.00' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      await h.post(owner, `/purchase-orders/${o2.body.id}/cancel`).expect(201);
+      const cancelled = await h.post(owner, `/purchase-orders/${o2.body.id}/send`).expect(409);
+      expect(cancelled.body.error.code).toBe('order_status_conflict');
+      const list = await h.get(owner, '/purchase-orders?status=received').expect(200);
+      expect(list.body.items.some((x: { id: string }) => x.id === o.body.id)).toBe(true);
+      await h.get(gOwner, `/purchase-orders/${o.body.id}`).expect(404);
+    });
+
+    it('réception simultanée : un seul achat', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const o = await h
+        .post(owner, '/purchase-orders', {
+          supplierId: s,
+          branchId,
+          items: [{ variantId: v, quantity: '3', unitCost: '2.00' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      await h.post(owner, `/purchase-orders/${o.body.id}/send`).expect(201);
+      const res = await Promise.all(
+        [1, 2, 3].map(() =>
+          h.post(owner, `/purchase-orders/${o.body.id}/receive`, {}).set('Idempotency-Key', key()),
+        ),
+      );
+      expect(res.filter((r) => r.status === 201)).toHaveLength(1);
+      expect(await stockOf(v)).toBe('3.000');
+    });
+
+    it('le statut ne peut changer que par les transitions prévues (garde en base)', async () => {
+      const s = await supplier();
+      const v = await product('5.00', null);
+      const o = await h
+        .post(owner, '/purchase-orders', {
+          supplierId: s,
+          branchId,
+          items: [{ variantId: v, quantity: '1', unitCost: '2.00' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      await expect(
+        h.sql(`UPDATE purchase_orders SET status = 'received' WHERE id = $1`, [o.body.id]),
+      ).rejects.toThrow();
+      await expect(
+        h.sql(`UPDATE purchase_orders SET total = 1 WHERE id = $1`, [o.body.id]),
+      ).rejects.toThrow();
+      await expect(
+        h.sql(`DELETE FROM purchase_orders WHERE id = $1`, [o.body.id]),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe('isolation et immuabilité', () => {
+    const tables = [
+      'purchase_returns',
+      'purchase_return_items',
+      'account_transfers',
+      'stock_transfers',
+      'stock_transfer_items',
+      'purchase_orders',
+      'purchase_order_items',
+    ];
+    it('RLS forcée et tenant_id sur les 7 tables', async () => {
+      const rows = await h.sql<{
+        relname: string;
+        relrowsecurity: boolean;
+        relforcerowsecurity: boolean;
+      }>(
+        `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = ANY($1)`,
+        [tables],
+      );
+      expect(rows).toHaveLength(tables.length);
+      for (const r of rows)
+        expect([r.relname, r.relrowsecurity, r.relforcerowsecurity]).toEqual([
+          r.relname,
+          true,
+          true,
+        ]);
+      const cols = await h.sql(
+        `SELECT table_name FROM information_schema.columns WHERE column_name = 'tenant_id' AND table_name = ANY($1)`,
+        [tables],
+      );
+      expect(cols).toHaveLength(tables.length);
+    });
+
+    it('les journaux sont en ajout seul', async () => {
+      for (const t of [
+        'purchase_returns',
+        'purchase_return_items',
+        'account_transfers',
+        'stock_transfers',
+        'stock_transfer_items',
+        'purchase_order_items',
+      ]) {
+        await expect(h.sql(`UPDATE ${t} SET tenant_id = tenant_id`)).rejects.toThrow();
+        await expect(h.sql(`DELETE FROM ${t}`)).rejects.toThrow();
+      }
+    });
+
+    it('chaque route exige sa permission', async () => {
+      const nobody = await h.userWith(owner, acme, ['sales.view']);
+      await h.get(nobody.token, '/purchase-orders').expect(403);
+      await h.post(nobody.token, '/purchase-orders', {}).expect(403);
+      await h
+        .post(nobody.token, `/purchases/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}/void`, {
+          reason: 'x',
+        })
+        .expect(403);
+      await h.get(nobody.token, '/stock-transfers').expect(403);
+      await h.post(nobody.token, '/finance/transfers', {}).expect(403);
+    });
+  });
+});
