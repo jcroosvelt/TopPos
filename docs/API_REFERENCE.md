@@ -137,6 +137,8 @@ Tous : `reports.view`, filtres `from`/`to` (jours dans le fuseau du commerce, bo
 | `GET /reports/sales` | `groupBy=day\|cashier\|branch\|product\|category\|payment` | ventes terminées ; paiements : encaissé − monnaie rendue |
 | `GET /reports/returns` | période | retours par jour (date du retour) |
 | `GET /reports/stock` | `branchId`, `lowOnly=true` | quantité, seuil, valeur au coût |
+| `GET/PUT /loyalty/program` | `customers.view` / `settings.manage` | programme de fidélité (`spendPerPoint`, `pointValue`, `enabled`) ; crée/active le moyen de paiement `loyalty` |
+| `GET /customers/:id/loyalty`, `POST …/loyalty/adjust` | `customers.view` / `customers.manage` | solde, historique, ajustement (motif obligatoire) ; erreurs `insufficient_points`, `loyalty_amount_invalid`, `loyalty_disabled` |
 | `GET /reports/aged-debts` | `kind=customers\|suppliers`, `asOf` | balance âgée (FIFO), tranches 0–30/31–60/61–90/>90 j |
 | `GET /reports/purchases` | `groupBy=day\|supplier` | total, retourné, payé net, reste dû |
 | `GET /reports/expenses` | `groupBy=category\|day` | dépenses enregistrées (annulées exclues) |

@@ -586,6 +586,198 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
     });
   });
 
+  describe('fidélité', () => {
+    let cashMethod: string;
+    const sell = (body: object, k = key()) =>
+      h.post(owner, '/sales', body).set('Idempotency-Key', k);
+    const points = async (customerId: string) =>
+      (await h.get(owner, `/customers/${customerId}/loyalty`).expect(200)).body.balance as number;
+
+    it('programme inactif : aucun moyen « points », aucun gain ; activation crée le moyen', async () => {
+      const methods = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        id: string;
+        code: string;
+      }>;
+      cashMethod = methods.find((m) => m.code === 'cash')!.id;
+      expect(methods.some((m) => m.code === 'loyalty')).toBe(false);
+      expect((await h.get(owner, '/loyalty/program').expect(200)).body.enabled).toBe(false);
+      await h.post(owner, '/cash-sessions', { branchId, openingFloat: '100.00' }).expect(201);
+
+      const nobody = await h.userWith(owner, acme, ['customers.view']);
+      await h.get(nobody.token, '/loyalty/program').expect(200);
+      await h
+        .put(nobody.token, '/loyalty/program', {
+          enabled: true,
+          spendPerPoint: '10',
+          pointValue: '5',
+        })
+        .expect(403);
+      await h
+        .put(owner, '/loyalty/program', { enabled: true, spendPerPoint: '0', pointValue: '5' })
+        .expect(400);
+      const on = await h
+        .put(owner, '/loyalty/program', {
+          enabled: true,
+          spendPerPoint: '10.00',
+          pointValue: '5.00',
+        })
+        .expect(200);
+      expect(on.body).toMatchObject({
+        enabled: true,
+        spendPerPoint: '10.0000',
+        pointValue: '5.0000',
+        version: 1,
+      });
+      const after = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        code: string;
+        isActive: boolean;
+      }>;
+      expect(after.find((m) => m.code === 'loyalty')?.isActive).toBe(true);
+    });
+
+    it('gain à la vente, utilisation de points, annulation et retour', async () => {
+      const v = await product('5.00', '50');
+      const methods = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        id: string;
+        code: string;
+      }>;
+      const loyaltyMethod = methods.find((m) => m.code === 'loyalty')!.id;
+      const c = (await h.post(owner, '/customers', { name: `Fidèle ${uniq()}` }).expect(201)).body
+        .id as string;
+
+      // Vente 1 : 4 × 30 = 120 en espèces → 12 points.
+      const s1 = await sell({
+        lines: [{ variantId: v, quantity: '4' }],
+        payments: [{ methodId: cashMethod, amount: '120.00' }],
+        customerId: c,
+      }).expect(201);
+      expect(await points(c)).toBe(12);
+
+      // Sans client, ou plus de points que le solde, ou montant non multiple de la valeur du point : refus.
+      const noCustomer = await sell({
+        lines: [{ variantId: v, quantity: '1' }],
+        payments: [{ methodId: loyaltyMethod, amount: '30.00' }],
+      }).expect(422);
+      expect(noCustomer.body.error.code).toBe('customer_required');
+      const tooMuch = await sell({
+        lines: [{ variantId: v, quantity: '4' }],
+        payments: [
+          { methodId: loyaltyMethod, amount: '100.00' },
+          { methodId: cashMethod, amount: '20.00' },
+        ],
+        customerId: c,
+      }).expect(409);
+      expect(tooMuch.body.error.code).toBe('insufficient_points');
+      const bad = await sell({
+        lines: [{ variantId: v, quantity: '2' }],
+        payments: [
+          { methodId: loyaltyMethod, amount: '7.00' },
+          { methodId: cashMethod, amount: '53.00' },
+        ],
+        customerId: c,
+      }).expect(422);
+      expect(bad.body.error.code).toBe('loyalty_amount_invalid');
+      expect(await points(c)).toBe(12);
+
+      // Vente 2 : 60 = 25 en points (5 pts) + 35 espèces (gain 3).
+      const s2 = await sell({
+        lines: [{ variantId: v, quantity: '2' }],
+        payments: [
+          { methodId: loyaltyMethod, amount: '25.00' },
+          { methodId: cashMethod, amount: '35.00' },
+        ],
+        customerId: c,
+      }).expect(201);
+      expect(await points(c)).toBe(10);
+
+      // Rejeu de la vente 2 : aucun point en plus.
+      // (même clé → même vente)
+      // Annulation : gain retiré (−3), points restitués (+5).
+      await h.post(owner, `/sales/${s2.body.id}/void`, { reason: 'erreur' }).expect(201);
+      expect(await points(c)).toBe(12);
+
+      // Retour d'1 article de la vente 1 (30) : gain retiré au prorata (−3).
+      await h
+        .post(owner, `/sales/${s1.body.id}/returns`, {
+          reason: 'retour',
+          refundMethodId: cashMethod,
+          lines: [{ saleLineId: s1.body.lines[0].id, quantity: '1' }],
+        })
+        .set('Idempotency-Key', key())
+        .expect(201);
+      expect(await points(c)).toBe(9);
+
+      const hist = (await h.get(owner, `/customers/${c}/loyalty`).expect(200)).body;
+      expect(hist.balanceValue).toBe('45.0000');
+      expect(hist.items.map((e: { type: string }) => e.type).sort()).toEqual(
+        ['earn', 'earn', 'earn_return', 'earn_void', 'redeem', 'redeem_void'].sort(),
+      );
+    });
+
+    it('rejeu d’une vente avec points : aucun effet en double', async () => {
+      const v = await product('5.00', '10');
+      const methods = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        id: string;
+        code: string;
+      }>;
+      const loyaltyMethod = methods.find((m) => m.code === 'loyalty')!.id;
+      const c = (await h.post(owner, '/customers', { name: `Fidèle ${uniq()}` }).expect(201)).body
+        .id as string;
+      await h
+        .post(owner, `/customers/${c}/loyalty/adjust`, { points: 10, note: 'bienvenue' })
+        .expect(201);
+      const k = key();
+      const body = {
+        lines: [{ variantId: v, quantity: '1' }],
+        payments: [{ methodId: loyaltyMethod, amount: '30.00' }],
+        customerId: c,
+      };
+      const a = await sell(body, k).expect(201);
+      const b = await sell(body, k);
+      expect(b.body.id).toBe(a.body.id);
+      expect(await points(c)).toBe(4); // 10 − 6 ; rien à gagner (tout payé en points)
+    });
+
+    it('ajustement manuel : motif obligatoire, solde jamais négatif ; isolation entre entreprises', async () => {
+      const c = (await h.post(owner, '/customers', { name: `Fidèle ${uniq()}` }).expect(201)).body
+        .id as string;
+      await h.post(owner, `/customers/${c}/loyalty/adjust`, { points: 5 }).expect(400);
+      await h.post(owner, `/customers/${c}/loyalty/adjust`, { points: 0, note: 'x' }).expect(422);
+      await h.post(owner, `/customers/${c}/loyalty/adjust`, { points: -1, note: 'x' }).expect(409);
+      await h
+        .post(owner, `/customers/${c}/loyalty/adjust`, { points: 7, note: 'geste commercial' })
+        .expect(201);
+      expect(await points(c)).toBe(7);
+      await h.get(gOwner, `/customers/${c}/loyalty`).expect(404);
+      await h.post(gOwner, `/customers/${c}/loyalty/adjust`, { points: 1, note: 'x' }).expect(404);
+    });
+
+    it('désactiver le programme désactive le moyen de paiement ; les points restent', async () => {
+      await h
+        .put(owner, '/loyalty/program', {
+          enabled: false,
+          spendPerPoint: '10.00',
+          pointValue: '5.00',
+        })
+        .expect(200);
+      const m = (await h.get(owner, '/payment-methods').expect(200)).body as Array<{
+        code: string;
+        isActive: boolean;
+      }>;
+      // La liste des moyens n'expose que les moyens actifs (ou les marque inactifs).
+      expect(m.find((x) => x.code === 'loyalty')?.isActive ?? false).toBe(false);
+      const v = await product('5.00', '5');
+      const c = (await h.post(owner, '/customers', { name: `X ${uniq()}` }).expect(201)).body
+        .id as string;
+      await sell({
+        lines: [{ variantId: v, quantity: '1' }],
+        payments: [{ methodId: cashMethod, amount: '30.00' }],
+        customerId: c,
+      }).expect(201);
+      expect(await points(c)).toBe(0); // programme inactif : aucun gain
+    });
+  });
+
   describe('isolation et immuabilité', () => {
     const tables = [
       'purchase_returns',
@@ -595,8 +787,10 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
       'stock_transfer_items',
       'purchase_orders',
       'purchase_order_items',
+      'loyalty_programs',
+      'loyalty_entries',
     ];
-    it('RLS forcée et tenant_id sur les 7 tables', async () => {
+    it('RLS forcée et tenant_id sur les 9 tables', async () => {
       const rows = await h.sql<{
         relname: string;
         relrowsecurity: boolean;

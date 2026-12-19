@@ -136,6 +136,8 @@ model Tenant {
   stockTransferItems  StockTransferItem[]
   purchaseOrders      PurchaseOrder[]
   purchaseOrderItems  PurchaseOrderItem[]
+  loyaltyProgram      LoyaltyProgram?
+  loyaltyEntries      LoyaltyEntry[]
   expenseCategories   ExpenseCategory[]
   expenses            Expense[]
   saleLines           SaleLine[]
@@ -926,14 +928,15 @@ model Sale {
   /// Part non encaissée de la vente (créance sur le client) ; 0 pour une vente payée.
   creditAmount   Decimal    @default(0) @map("credit_amount") @db.Decimal(18, 4)
 
-  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  branch   Branch                @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  session  CashSession           @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict)
-  customer Customer?             @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, map: "sales_customer_fkey")
-  ledger   CustomerLedgerEntry[]
-  lines    SaleLine[]
-  payments SalePayment[]
-  returns  SaleReturn[]
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch         Branch                @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  session        CashSession           @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict)
+  customer       Customer?             @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, map: "sales_customer_fkey")
+  ledger         CustomerLedgerEntry[]
+  lines          SaleLine[]
+  loyaltyEntries LoyaltyEntry[]
+  payments       SalePayment[]
+  returns        SaleReturn[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -1068,9 +1071,10 @@ model Customer {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  ledger CustomerLedgerEntry[]
-  sales  Sale[]
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ledger         CustomerLedgerEntry[]
+  sales          Sale[]
+  loyaltyEntries LoyaltyEntry[]
 
   @@unique([tenantId, id])
   @@index([tenantId, name])
@@ -1439,4 +1443,40 @@ model PurchaseOrderItem {
 
   @@index([tenantId, orderId])
   @@map("purchase_order_items")
+}
+
+model LoyaltyProgram {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @unique @map("tenant_id") @db.Uuid
+  enabled       Boolean  @default(false)
+  spendPerPoint Decimal  @map("spend_per_point") @db.Decimal(18, 4)
+  pointValue    Decimal  @map("point_value") @db.Decimal(18, 4)
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@map("loyalty_programs")
+}
+
+/// Append-only : points signés par client.
+model LoyaltyEntry {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  type        String   @db.VarChar(16)
+  points      Int
+  saleId      String?  @map("sale_id") @db.Uuid
+  note        String?  @db.VarChar(300)
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, map: "loyalty_entries_customer_fkey")
+  sale     Sale?    @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, map: "loyalty_entries_sale_fkey")
+
+  @@index([tenantId, customerId, createdAt(sort: Desc)])
+  @@index([tenantId, saleId])
+  @@map("loyalty_entries")
 }

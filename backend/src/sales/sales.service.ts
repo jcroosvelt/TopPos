@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { LOYALTY_METHOD_CODE, LoyaltyService } from '../loyalty/loyalty.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec, qtyOut, roundMoney } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
@@ -48,6 +49,7 @@ export class SalesService {
     private readonly audit: AuditService,
     private readonly stock: StockService,
     private readonly cash: CashService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   private assertBranch(auth: AuthContext, branchId: string): void {
@@ -231,6 +233,7 @@ export class SalesService {
     const methodById = new Map(methods.map((m) => [m.id, m]));
     let tendered = dec(0);
     let cashTendered = dec(0);
+    let loyaltyPaid = dec(0);
     for (const p of dto.payments) {
       const m = methodById.get(p.methodId);
       if (!m) throw new NotFoundException('Moyen de paiement introuvable');
@@ -238,6 +241,7 @@ export class SalesService {
       const amount = parseAmount(p.amount, 'Paiement');
       tendered = tendered.plus(amount);
       if (m.kind === 'cash') cashTendered = cashTendered.plus(amount);
+      if (m.code === LOYALTY_METHOD_CODE) loyaltyPaid = loyaltyPaid.plus(amount);
     }
     const credit = tendered.lt(total) ? total.minus(tendered) : dec(0);
     if (credit.gt(0) && !dto.onCredit) {
@@ -335,6 +339,14 @@ export class SalesService {
           amount: dec(p.amount),
         };
       }),
+    });
+
+    await this.loyalty.onSaleCreated(tx, auth, {
+      saleId: sale.id,
+      number,
+      customerId: customer?.id ?? null,
+      total,
+      loyaltyPaid,
     });
 
     // ── Stock : une sortie par ligne suivie (ordre stable : pas d'interblocage) ──
@@ -599,6 +611,15 @@ export class SalesService {
           },
         });
       }
+      if (sale.customerId) {
+        await tx.$queryRaw`SELECT id FROM customers WHERE id = ${sale.customerId}::uuid
+          AND tenant_id = ${auth.tenantId}::uuid FOR UPDATE`;
+        await this.loyalty.onSaleVoided(tx, auth, {
+          saleId: sale.id,
+          number: sale.number,
+          customerId: sale.customerId,
+        });
+      }
       await tx.sale.update({
         where: { tenantId_id: { tenantId: auth.tenantId, id: sale.id } },
         data: {
@@ -802,6 +823,14 @@ export class SalesService {
         },
       });
     }
+    await this.loyalty.onSaleReturned(tx, auth, {
+      saleId: sale.id,
+      number: sale.number,
+      customerId: sale.customerId,
+      refundTotal,
+      refundedInPoints: method.code === LOYALTY_METHOD_CODE ? cashOut : dec(0),
+      returnNumber: number,
+    });
     if (method.kind === 'cash' && session && cashOut.gt(0)) {
       await tx.cashMovement.create({
         data: {
