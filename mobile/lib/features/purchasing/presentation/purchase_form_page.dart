@@ -6,6 +6,7 @@ import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/format/amount.dart';
 import '../../catalog/domain/catalog_models.dart';
+import '../../operations/currency_picker.dart';
 import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
 import '../../finance/presentation/finance_providers.dart';
@@ -29,6 +30,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
   String? _supplierId;
   String? _branchId;
   String? _accountId;
+  String? _currency;
   bool _updateCost = false;
   String? _error;
   bool _busy = false;
@@ -110,6 +112,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
         invoiceRef: _invoice.text,
         paidAccountId: paid == null ? null : _accountId,
         paidAmount: paid,
+        currency: _currency,
         updateCostPrice: _updateCost,
       );
       if (mounted) context.pop(true);
@@ -225,6 +228,10 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
                         labelText: 'Payé maintenant (facultatif)',
                         helperText: 'Le reste devient une dette fournisseur',
                       ),
+                    ),
+                    CurrencyPicker(
+                      value: _currency,
+                      onChanged: (v) => setState(() => _currency = v),
                     ),
                     DropdownButtonFormField<String>(
                       initialValue: _accountId,

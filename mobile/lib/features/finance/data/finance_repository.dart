@@ -65,6 +65,7 @@ class FinanceRepository {
     required String accountId,
     required String amount,
     required String description,
+    String? currency,
   }) async {
     await _api.send(
       'POST',
@@ -74,6 +75,7 @@ class FinanceRepository {
         'categoryId': categoryId,
         'accountId': accountId,
         'amount': amount,
+        'currency': ?currency,
         'description': description.trim(),
       },
     );

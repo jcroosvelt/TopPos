@@ -14,8 +14,10 @@
 - **Multi-devises étendu** aux règlements fournisseurs, achats payés à la réception et dépenses (migration `20261229000000`).
 - **Chiffrement de la base locale** aussi sur le Web (clé non protégée contre XSS).
 
+- **Écrans complétés** : retour partiel au fournisseur (appui long sur un achat), balance âgée clients/fournisseurs (Rapports), choix de la devise du montant pour un achat payé, un règlement fournisseur et une dépense (liste des devises ayant un taux).
+
 ### Non réalisé
-Paiement mobile réel (prestataire et identifiants requis ; les paiements restent `entry='manual'`), retour partiel d'achat dans l'interface (l'API existe), balance âgée dans l'interface, saisie en devise dans le POS/achats/dépenses côté Flutter, Phase 7.
+Paiement mobile réel (prestataire et identifiants requis ; les paiements restent `entry='manual'`), saisie en devise au **POS** (la vente est mise en file hors ligne : le taux appliqué serait celui de la synchronisation, pas celui vu par le caissier — à trancher avant), Phase 7.
 
 ## [Complément Phases 2 à 6] — 2026-12-18 — Reprise des points non aboutis
 

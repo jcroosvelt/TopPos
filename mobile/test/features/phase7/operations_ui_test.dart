@@ -53,6 +53,47 @@ FakeApi api() {
         {'id': 'a2', 'name': 'Banque', 'kind': 'bank', 'balance': '0.0000'},
       ]);
     }
+    if (path.endsWith('/purchases/p1/returns')) {
+      return jsonResponse(201, {'id': 'p1'});
+    }
+    if (path.endsWith('/purchases/p1')) {
+      return jsonResponse(200, {
+        'id': 'p1',
+        'items': [
+          {
+            'variantId': 'v1',
+            'productName': 'Savon',
+            'variantName': null,
+            'quantity': '10.000',
+          },
+        ],
+        'returns': [
+          {
+            'items': [
+              {'variantId': 'v1', 'quantity': '4.000'},
+            ],
+          },
+        ],
+      });
+    }
+    if (path.endsWith('/purchases')) {
+      return jsonResponse(200, {
+        'items': [
+          {
+            'id': 'p1',
+            'number': 'A-001',
+            'supplier': {'id': 's1', 'name': 'Grossiste'},
+            'total': '100.0000',
+            'paid': '100.0000',
+            'due': '0.0000',
+            'createdAt': '2026-12-20T10:00:00.000Z',
+          },
+        ],
+      });
+    }
+    if (path.endsWith('/supplier-balances')) {
+      return jsonResponse(200, {'items': []});
+    }
     if (path.endsWith('/loyalty/program')) {
       return jsonResponse(200, {
         'enabled': false,
@@ -155,5 +196,37 @@ void main() {
       (r) => r.method == 'POST' && r.url.path.endsWith('/exchange-rates'),
     );
     expect(jsonDecode(post.body), {'currency': 'USD', 'rate': '132'});
+  });
+
+  testWidgets('retour partiel : quantité plafonnée au reste retournable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fake = api();
+    await tester.pumpWidget(app(fake));
+    await tester.pumpAndSettle();
+    GoRouterHelper(tester.element(find.byType(Scaffold).first))
+        .go('/purchases');
+    await tester.pumpAndSettle();
+    await tester.longPress(find.textContaining('A-001'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retour partiel au fournisseur'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retournable : 6'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Savon'), '2');
+    await tester.enterText(find.widgetWithText(TextField, 'Motif'), 'Abîmé');
+    await tester.tap(find.text('Retourner'));
+    await tester.pumpAndSettle();
+    final post = fake.requests.firstWhere(
+      (r) => r.method == 'POST' && r.url.path.endsWith('/purchases/p1/returns'),
+    );
+    expect(jsonDecode(post.body), {
+      'reason': 'Abîmé',
+      'items': [
+        {'variantId': 'v1', 'quantity': '2'},
+      ],
+    });
   });
 }

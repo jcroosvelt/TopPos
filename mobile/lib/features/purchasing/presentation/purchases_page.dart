@@ -10,7 +10,9 @@ import '../../catalog/presentation/products_page.dart';
 import '../../finance/presentation/finance_providers.dart';
 import '../../sales/presentation/sales_providers.dart';
 import '../domain/purchasing_models.dart';
+import '../../operations/currency_picker.dart';
 import '../../operations/operations_providers.dart';
+import '../../operations/purchase_return_dialog.dart';
 import 'purchasing_providers.dart';
 
 /// Achats fournisseurs : dettes en cours, historique et règlement du reste dû.
@@ -113,7 +115,7 @@ class PurchasesPage extends ConsumerWidget {
                                   subtitle: Text(
                                     'Total ${showAmount(p.total)} · payé ${showAmount(p.paid)}',
                                   ),
-                                  onLongPress: () => _cancel(context, ref, p),
+                                  onLongPress: () => _actions(context, ref, p),
                                   trailing: isPositiveAmount(p.due)
                                       ? TextButton(
                                           onPressed: () =>
@@ -140,7 +142,46 @@ class PurchasesPage extends ConsumerWidget {
     );
   }
 
-  /// Annulation (appui long) : retourne tout le reste au fournisseur, motif obligatoire.
+  /// Appui long : retour partiel ou annulation complète.
+  Future<void> _actions(
+    BuildContext context,
+    WidgetRef ref,
+    PurchaseSummary p,
+  ) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.undo),
+              title: const Text('Retour partiel au fournisseur'),
+              onTap: () => Navigator.pop(context, 'return'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cancel_outlined),
+              title: const Text("Annuler l'achat"),
+              onTap: () => Navigator.pop(context, 'void'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || choice == null) return;
+    if (choice == 'void') return _cancel(context, ref, p);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => PurchaseReturnDialog(purchaseId: p.id, number: p.number),
+    );
+    if (ok == true) {
+      ref.invalidate(purchasesProvider);
+      ref.invalidate(supplierBalancesProvider);
+      ref.invalidate(accountsProvider);
+    }
+  }
+
+  /// Annulation : retourne tout le reste au fournisseur, motif obligatoire.
   Future<void> _cancel(
     BuildContext context,
     WidgetRef ref,
@@ -275,6 +316,7 @@ class _PayDialog extends ConsumerStatefulWidget {
 class _PayDialogState extends ConsumerState<_PayDialog> {
   late final TextEditingController _amount;
   String? _accountId;
+  String? _currency;
   String? _error;
   bool _busy = false;
   final String _key = newIdempotencyKey();
@@ -310,6 +352,7 @@ class _PayDialogState extends ConsumerState<_PayDialog> {
         idempotencyKey: _key,
         accountId: _accountId!,
         amount: amount,
+        currency: _currency,
       );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -341,6 +384,10 @@ class _PayDialogState extends ConsumerState<_PayDialog> {
                 labelText: 'Montant',
                 helperText: 'Reste dû : ${showAmount(widget.purchase.due)}',
               ),
+            ),
+            CurrencyPicker(
+              value: _currency,
+              onChanged: (v) => setState(() => _currency = v),
             ),
             accounts.when(
               loading: () => const LinearProgressIndicator(),

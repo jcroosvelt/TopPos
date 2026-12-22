@@ -13,4 +13,4 @@
 - La comptabilité reste en devise de base : l'espèce étrangère est comptée à son équivalent au taux de la vente.
 
 ## Limites
-**Comptes financiers** : un compte reste tenu en devise de base (pas de compte multi-devises) ; un règlement en devise est débité à sa contre-valeur. **Monnaie rendue** : toujours en devise de base (choix assumé, évite un second arrondi). Les écrans de saisie Flutter des paiements en devise (POS, achats, dépenses) ne sont pas faits : seul l'enregistrement des taux l'est (Paramètres).
+**Comptes financiers** : un compte reste tenu en devise de base (pas de compte multi-devises) ; un règlement en devise est débité à sa contre-valeur. **Monnaie rendue** : toujours en devise de base (choix assumé, évite un second arrondi). Flutter : taux (Paramètres) et choix de devise pour achats, règlements fournisseurs et dépenses (en ligne). **Pas de devise au POS** : une vente hors ligne serait convertie au taux de la synchronisation et non à celui vu par le caissier ; il faudrait figer le taux dans l'opération mise en file (changement du protocole de synchro, à décider).

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../operations/currency_picker.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../../core/format/amount.dart';
 import '../../catalog/presentation/products_page.dart';
@@ -465,6 +466,7 @@ class _NewExpenseDialogState extends ConsumerState<_NewExpenseDialog> {
   final _category = TextEditingController();
   String? _categoryId;
   String? _accountId;
+  String? _currency;
   String? _error;
   bool _busy = false;
   final String _key = newIdempotencyKey();
@@ -508,6 +510,7 @@ class _NewExpenseDialogState extends ConsumerState<_NewExpenseDialog> {
         categoryId: categoryId,
         accountId: _accountId!,
         amount: amount,
+        currency: _currency,
         description: _description.text,
       );
       if (mounted) Navigator.pop(context, true);
@@ -539,6 +542,10 @@ class _NewExpenseDialogState extends ConsumerState<_NewExpenseDialog> {
                   decimal: true,
                 ),
                 decoration: const InputDecoration(labelText: 'Montant'),
+              ),
+              CurrencyPicker(
+                value: _currency,
+                onChanged: (v) => setState(() => _currency = v),
               ),
               TextField(
                 controller: _description,

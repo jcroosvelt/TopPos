@@ -17,7 +17,7 @@ class ReportDef {
 
   /// (valeur de `groupBy`/`kind`, libellé). Vide : pas de choix.
   final List<(String, String)> groups;
-  bool get hasPeriod => id != 'stock' && id != 'debts';
+  bool get hasPeriod => id != 'stock' && id != 'debts' && id != 'aged';
 }
 
 const reportDefs = <ReportDef>[
@@ -59,6 +59,12 @@ const reportDefs = <ReportDef>[
     '/reports/debts',
     groups: [('customers', 'Clients'), ('suppliers', 'Fournisseurs')],
   ),
+  ReportDef(
+    'aged',
+    'Balance âgée',
+    '/reports/aged-debts',
+    groups: [('customers', 'Clients'), ('suppliers', 'Fournisseurs')],
+  ),
   ReportDef('cash', 'Sessions de caisse', '/reports/cash-sessions'),
 ];
 
@@ -93,6 +99,7 @@ class ReportSelection {
         case 'stock':
           if (group == 'low') q.add('lowOnly=true');
         case 'debts':
+        case 'aged':
           q.add('kind=$group');
         default:
           q.add('groupBy=$group');

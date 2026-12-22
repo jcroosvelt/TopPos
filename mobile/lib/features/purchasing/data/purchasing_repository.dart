@@ -45,6 +45,7 @@ class PurchasingRepository {
     String? invoiceRef,
     String? paidAccountId,
     String? paidAmount,
+    String? currency,
     bool updateCostPrice = false,
   }) async {
     final j = await _api.send(
@@ -66,7 +67,11 @@ class PurchasingRepository {
         ],
         if (paidAccountId != null && paidAmount != null)
           'payments': [
-            {'accountId': paidAccountId, 'amount': paidAmount},
+            {
+              'accountId': paidAccountId,
+              'amount': paidAmount,
+              'currency': ?currency,
+            },
           ],
         if (updateCostPrice) 'updateCostPrice': true,
       },
@@ -79,12 +84,13 @@ class PurchasingRepository {
     required String idempotencyKey,
     required String accountId,
     required String amount,
+    String? currency,
   }) async {
     await _api.send(
       'POST',
       '/purchases/$purchaseId/payments',
       headers: {'Idempotency-Key': idempotencyKey},
-      body: {'accountId': accountId, 'amount': amount},
+      body: {'accountId': accountId, 'amount': amount, 'currency': ?currency},
     );
   }
 }
