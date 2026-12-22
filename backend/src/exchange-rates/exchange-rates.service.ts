@@ -2,7 +2,7 @@ import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
-import { dec } from '../common/decimal';
+import { dec, roundMoney } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { CreateRateDto, RateHistoryQuery } from './dto/exchange-rates.dto';
@@ -86,6 +86,31 @@ export class ExchangeRatesService {
       });
       return present(row);
     });
+  }
+
+  /**
+   * Convertit un montant saisi dans `currency` (absente ou égale à la devise de base = inchangé).
+   * Renvoie la contre-valeur en devise de base et, le cas échéant, les champs à figer.
+   */
+  async convert(
+    tx: TenantTransaction,
+    tenantId: string,
+    amount: Prisma.Decimal,
+    currency?: string,
+  ): Promise<{
+    base: Prisma.Decimal;
+    currency: string | null;
+    foreignAmount: Prisma.Decimal | null;
+    exchangeRate: Prisma.Decimal | null;
+  }> {
+    const business = await tx.business.findFirstOrThrow({ where: { tenantId } });
+    if (!currency || currency === business.baseCurrency) {
+      return { base: amount, currency: null, foreignAmount: null, exchangeRate: null };
+    }
+    const rate = await this.currentRate(tx, tenantId, business.baseCurrency, currency);
+    const base = roundMoney(amount.times(rate));
+    if (base.lte(0)) throw fail('invalid_amount', 'Montant converti nul.');
+    return { base, currency, foreignAmount: amount, exchangeRate: rate };
   }
 
   /** Taux courant d'une devise étrangère ; erreur `rate_missing` s'il n'y en a pas. */

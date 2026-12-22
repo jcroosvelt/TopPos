@@ -1240,6 +1240,9 @@ model PurchasePayment {
   accountId      String   @map("account_id") @db.Uuid
   amount         Decimal  @db.Decimal(18, 4)
   note           String?  @db.VarChar(300)
+  currency       String?  @db.Char(3)
+  foreignAmount  Decimal? @map("foreign_amount") @db.Decimal(18, 4)
+  exchangeRate   Decimal? @map("exchange_rate") @db.Decimal(18, 8)
   idempotencyKey String   @map("idempotency_key") @db.VarChar(128)
   actorUserId    String?  @map("actor_user_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1276,6 +1279,9 @@ model Expense {
   accountId      String    @map("account_id") @db.Uuid
   amount         Decimal   @db.Decimal(18, 4)
   description    String    @db.VarChar(300)
+  currency       String?   @db.Char(3)
+  foreignAmount  Decimal?  @map("foreign_amount") @db.Decimal(18, 4)
+  exchangeRate   Decimal?  @map("exchange_rate") @db.Decimal(18, 8)
   expenseDate    DateTime  @map("expense_date") @db.Date
   status         String    @default("recorded") @db.VarChar(12)
   voidReason     String?   @map("void_reason") @db.VarChar(300)

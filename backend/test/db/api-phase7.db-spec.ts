@@ -846,6 +846,80 @@ describe('API complément — retours fournisseur, virements, transferts de stoc
       await h.get(nobody.token, '/exchange-rates/history').expect(403);
     });
 
+    it('achats et dépenses payés en devise étrangère : conversion, solde, rejeu', async () => {
+      const base = (await h.get(owner, '/exchange-rates').expect(200)).body.baseCurrency as string;
+      const foreign = base === 'USD' ? 'EUR' : 'USD';
+      await h.post(owner, '/exchange-rates', { currency: foreign, rate: '10' }).expect(201);
+      const acc = await account('1000');
+      const v = await product('5.00', null);
+      const sup = await supplier();
+
+      // Achat 100 (10 × 10), payé 4 en devise étrangère = 40 de base.
+      const p = (
+        await h
+          .post(owner, '/purchases', {
+            supplierId: sup,
+            branchId,
+            items: [{ variantId: v, quantity: '10', unitCost: '10.00' }],
+            payments: [{ accountId: acc.id, amount: '4.00', currency: foreign }],
+          })
+          .set('Idempotency-Key', key())
+          .expect(201)
+      ).body;
+      expect(p.paid).toBe('40.0000');
+      expect(await accBalance(acc.id)).toBe('960.0000');
+
+      // Règlement du reste (60) en devise étrangère : 6 × 10 ; rejeu après changement de taux.
+      const k = key();
+      const pay = () =>
+        h
+          .post(owner, `/purchases/${p.id}/payments`, {
+            accountId: acc.id,
+            amount: '6.00',
+            currency: foreign,
+          })
+          .set('Idempotency-Key', k);
+      expect((await pay().expect(201)).body.due).toBe('0.0000');
+      await h.post(owner, '/exchange-rates', { currency: foreign, rate: '11' }).expect(201);
+      expect((await pay().expect(201)).body.replayed).toBe(true);
+      expect(await accBalance(acc.id)).toBe('900.0000');
+      const rows = await h.sql<{ currency: string; foreign_amount: string; exchange_rate: string }>(
+        `SELECT currency, foreign_amount, exchange_rate FROM purchase_payments WHERE currency IS NOT NULL ORDER BY created_at`,
+      );
+      expect(rows.map((r) => Number(r.foreign_amount))).toEqual([4, 6]);
+      expect(rows.map((r) => Number(r.exchange_rate))).toEqual([10, 10]);
+
+      // Dépense de 2 en devise étrangère au taux 11 = 22.
+      const cat = (
+        await h.post(owner, '/expense-categories', { name: `Cat ${uniq()}` }).expect(201)
+      ).body.id as string;
+      const ke = key();
+      const exp = (
+        await h
+          .post(owner, '/expenses', {
+            categoryId: cat,
+            accountId: acc.id,
+            amount: '2.00',
+            currency: foreign,
+            description: 'Transport',
+          })
+          .set('Idempotency-Key', ke)
+          .expect(201)
+      ).body;
+      expect(exp).toMatchObject({ amount: '22.0000', currency: foreign, foreignAmount: '2.0000' });
+      expect(await accBalance(acc.id)).toBe('878.0000');
+      await h
+        .post(owner, '/expenses', {
+          categoryId: cat,
+          accountId: acc.id,
+          amount: '2.00',
+          currency: 'GBP',
+          description: 'Sans taux',
+        })
+        .set('Idempotency-Key', key())
+        .expect(422);
+    });
+
     it('les taux sont isolés par commerce et en ajout seul', async () => {
       const g = (await h.get(gOwner, '/exchange-rates').expect(200)).body;
       expect(g.items).toHaveLength(0);

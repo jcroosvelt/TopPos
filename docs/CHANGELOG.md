@@ -9,8 +9,13 @@
 - **Fidélité** (points, utilisation en paiement, annulation/retour), **multi-devises** sur les paiements clients (taux de change en ajout seul).
 - **Flutter** : inventaire et historique des mouvements, édition produit/variantes/codes-barres, ventes en attente, scan caméra, **chiffrement de la base locale** (Android/bureau).
 
+### Ajouté le 2026-12-22
+- **Flutter** : bons de commande (créer, commander, réceptionner, annuler), transferts de stock et virements entre comptes, annulation d'un achat (appui long), points fidélité sur la fiche client, programme de fidélité et taux de change dans les Paramètres, exports XLSX/PDF des rapports (dépendance `file_saver` 0.3.1 pour l'enregistrement du fichier).
+- **Multi-devises étendu** aux règlements fournisseurs, achats payés à la réception et dépenses (migration `20261229000000`).
+- **Chiffrement de la base locale** aussi sur le Web (clé non protégée contre XSS).
+
 ### Non réalisé
-Paiement mobile réel (prestataire et identifiants requis ; les paiements restent `entry='manual'`), écrans Flutter des nouveaux modules backend, Phase 7.
+Paiement mobile réel (prestataire et identifiants requis ; les paiements restent `entry='manual'`), retour partiel d'achat dans l'interface (l'API existe), balance âgée dans l'interface, saisie en devise dans le POS/achats/dépenses côté Flutter, Phase 7.
 
 ## [Complément Phases 2 à 6] — 2026-12-18 — Reprise des points non aboutis
 

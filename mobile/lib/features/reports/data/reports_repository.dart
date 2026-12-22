@@ -20,6 +20,14 @@ class ReportsRepository {
   Future<ReportTable> report(String path) async =>
       ReportTable.fromJson((await _api.send('GET', path))!);
 
+  /// Le même rapport en XLSX ou PDF (octets).
+  Future<List<int>> binary(String path, String format) => _api.getBytes(
+    '$path${path.contains('?') ? '&' : '?'}format=$format',
+    format == 'pdf'
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+
   /// Le même rapport au format CSV (même permission, mêmes chiffres).
   Future<String> csv(String path) =>
       _api.getText('$path${path.contains('?') ? '&' : '?'}format=csv');

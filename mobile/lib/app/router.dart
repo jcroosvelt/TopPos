@@ -19,6 +19,8 @@ import '../features/purchasing/presentation/purchases_page.dart';
 import '../features/catalog/presentation/products_page.dart';
 import '../features/catalog/presentation/stock_page.dart';
 import '../features/offline/presentation/sync_page.dart';
+import '../features/operations/purchase_orders_page.dart';
+import '../features/operations/transfers_page.dart';
 import '../features/sales/presentation/cash_page.dart';
 import '../features/sales/presentation/pos_page.dart';
 import '../features/sales/presentation/sales_history_page.dart';
@@ -39,6 +41,8 @@ abstract final class AppRoutes {
   static const purchases = '/purchases';
   static const newPurchase = '/purchases/new';
   static const finance = '/finance';
+  static const purchaseOrders = '/purchase-orders';
+  static const transfers = '/transfers';
   static const reports = '/reports';
   static const audit = '/audit';
   static const settings = '/settings';
@@ -132,6 +136,14 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.newPurchase,
         builder: (context, state) => const PurchaseFormPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.purchaseOrders,
+        builder: (context, state) => const PurchaseOrdersPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.transfers,
+        builder: (context, state) => const TransfersPage(),
       ),
       GoRoute(
         path: AppRoutes.finance,

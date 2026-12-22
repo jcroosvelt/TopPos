@@ -12,6 +12,7 @@ import { dec } from '../common/decimal';
 import { pageArgs, PageQuery } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
+import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
 import { postAccountTransaction } from './account-posting';
 import {
@@ -39,6 +40,7 @@ export class FinanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly rates: ExchangeRatesService,
   ) {}
 
   private assertBranch(auth: AuthContext, branchId: string | null | undefined): void {
@@ -234,6 +236,13 @@ export class FinanceService {
       categoryId: e.categoryId,
       accountId: e.accountId,
       amount: money(e.amount),
+      ...(e.currency
+        ? {
+            currency: e.currency,
+            foreignAmount: money(e.foreignAmount!),
+            exchangeRate: e.exchangeRate!.toFixed(8),
+          }
+        : {}),
       description: e.description,
       expenseDate: e.expenseDate.toISOString().slice(0, 10),
       status: e.status,
@@ -251,9 +260,9 @@ export class FinanceService {
       );
     }
     this.assertBranch(auth, dto.branchId);
-    const amount = parseAmount(dto.amount, 'Dépense');
+    const entered = parseAmount(dto.amount, 'Dépense');
     const run = () =>
-      this.prisma.withTenant(auth.tenantId, (tx) => this.expenseInTx(tx, auth, dto, amount, key));
+      this.prisma.withTenant(auth.tenantId, (tx) => this.expenseInTx(tx, auth, dto, entered, key));
     try {
       return await run();
     } catch (e) {
@@ -266,17 +275,17 @@ export class FinanceService {
     tx: TenantTransaction,
     auth: AuthContext,
     dto: CreateExpenseDto,
-    amount: Prisma.Decimal,
+    entered: Prisma.Decimal,
     key: string,
   ) {
     const tenantId = auth.tenantId;
     const prior = await tx.expense.findFirst({ where: { tenantId, idempotencyKey: key } });
     if (prior) {
-      if (
-        !prior.amount.equals(amount) ||
-        prior.categoryId !== dto.categoryId ||
-        prior.accountId !== dto.accountId
-      ) {
+      // Rejeu : on compare le montant saisi (le taux a pu changer depuis).
+      const sameAmount = dto.currency
+        ? prior.currency === dto.currency && !!prior.foreignAmount?.equals(entered)
+        : !prior.currency && prior.amount.equals(entered);
+      if (!sameAmount || prior.categoryId !== dto.categoryId || prior.accountId !== dto.accountId) {
         throw fail(
           'idempotency_conflict',
           'Cette Idempotency-Key a déjà servi pour une autre opération.',
@@ -296,6 +305,8 @@ export class FinanceService {
     const account = await tx.financialAccount.findFirst({ where: { id: dto.accountId, tenantId } });
     if (!account) throw new NotFoundException('Compte introuvable');
     const today = new Date().toISOString().slice(0, 10);
+    const conv = await this.rates.convert(tx, tenantId, entered, dto.currency);
+    const amount = conv.base;
     const expense = await tx.expense.create({
       data: {
         tenantId,
@@ -303,6 +314,9 @@ export class FinanceService {
         categoryId: category.id,
         accountId: dto.accountId,
         amount,
+        currency: conv.currency,
+        foreignAmount: conv.foreignAmount,
+        exchangeRate: conv.exchangeRate,
         description: dto.description.trim(),
         expenseDate: dayStart(dto.expenseDate ?? today),
         idempotencyKey: key,

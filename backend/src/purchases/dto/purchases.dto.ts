@@ -24,6 +24,8 @@ export class PurchaseItemDto {
 export class PurchasePaymentDto {
   @IsUUID() accountId!: string;
   @IsMoney() amount!: string;
+  /** Devise étrangère (ISO 4217) ; absente = devise de base. Converti au dernier taux. */
+  @IsOptional() @Matches(/^[A-Z]{3}$/) currency?: string;
 }
 
 export class CreatePurchaseDto {
@@ -80,6 +82,7 @@ export class VoidPurchaseDto {
 export class PayPurchaseDto {
   @IsUUID() accountId!: string;
   @IsMoney() amount!: string;
+  @IsOptional() @Matches(/^[A-Z]{3}$/) currency?: string;
   @IsOptional() @IsString() @Length(1, 300) note?: string;
 }
 

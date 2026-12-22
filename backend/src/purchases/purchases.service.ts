@@ -13,6 +13,7 @@ import { pageArgs, PageQuery } from '../common/pagination';
 import { postAccountTransaction } from '../finance/account-posting';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
+import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
 import { StockService } from '../stock/stock.service';
 import {
@@ -50,6 +51,7 @@ export class PurchasesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly stock: StockService,
+    private readonly rates: ExchangeRatesService,
   ) {}
 
   private assertBranch(auth: AuthContext, branchId: string): void {
@@ -173,10 +175,28 @@ export class PurchasesService {
       lines.push({ variantId: it.variantId, qty, unitCost, lineTotal });
     }
     if (total.lte(0)) throw fail('total_must_be_positive', "Le total de l'achat doit être > 0.");
-    const payments = (dto.payments ?? []).map((p) => ({
-      accountId: p.accountId,
-      amount: parseAmount(p.amount, 'Paiement'),
-    }));
+    const payments: Array<{
+      accountId: string;
+      amount: Prisma.Decimal;
+      fx: {
+        currency: string | null;
+        foreignAmount: Prisma.Decimal | null;
+        exchangeRate: Prisma.Decimal | null;
+      };
+    }> = [];
+    for (const p of dto.payments ?? []) {
+      const c = await this.rates.convert(
+        tx,
+        tenantId,
+        parseAmount(p.amount, 'Paiement'),
+        p.currency,
+      );
+      payments.push({
+        accountId: p.accountId,
+        amount: c.base,
+        fx: { currency: c.currency, foreignAmount: c.foreignAmount, exchangeRate: c.exchangeRate },
+      });
+    }
     const paidNow = payments.reduce((a, p) => a.plus(p.amount), dec(0));
     if (paidNow.gt(total)) {
       throw fail('payment_exceeds_total', "Les paiements dépassent le total de l'achat.");
@@ -358,7 +378,16 @@ export class PurchasesService {
     auth: AuthContext,
     purchaseId: string,
     supplierId: string,
-    p: { accountId: string; amount: Prisma.Decimal; note?: string | null },
+    p: {
+      accountId: string;
+      amount: Prisma.Decimal;
+      note?: string | null;
+      fx?: {
+        currency: string | null;
+        foreignAmount: Prisma.Decimal | null;
+        exchangeRate: Prisma.Decimal | null;
+      };
+    },
     key: string,
   ) {
     const tenantId = auth.tenantId;
@@ -379,6 +408,7 @@ export class PurchasesService {
         accountId: p.accountId,
         amount: p.amount,
         note: p.note ?? null,
+        ...(p.fx ?? {}),
         idempotencyKey: key,
         actorUserId: auth.userId,
       },
@@ -401,7 +431,7 @@ export class PurchasesService {
 
   async payLater(auth: AuthContext, id: string, dto: PayPurchaseDto, key: string | undefined) {
     if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
-    const amount = parseAmount(dto.amount, 'Règlement');
+    const entered = parseAmount(dto.amount, 'Règlement');
     const run = () =>
       this.prisma.withTenant(auth.tenantId, async (tx) => {
         const tenantId = auth.tenantId;
@@ -409,7 +439,12 @@ export class PurchasesService {
           where: { tenantId, idempotencyKey: key },
         });
         if (prior) {
-          if (prior.purchaseId !== id || !prior.amount.equals(amount)) {
+          // Rejeu : on compare le montant saisi (le taux a pu changer depuis).
+          const sameAmount =
+            dto.currency && prior.currency === dto.currency
+              ? prior.foreignAmount?.equals(entered)
+              : !dto.currency && !prior.currency && prior.amount.equals(entered);
+          if (prior.purchaseId !== id || !sameAmount) {
             throw fail(
               'idempotency_conflict',
               'Cette Idempotency-Key a déjà servi pour une autre opération.',
@@ -420,6 +455,8 @@ export class PurchasesService {
         const purchase = await tx.purchase.findFirst({ where: { id, tenantId } });
         if (!purchase) throw new NotFoundException('Achat introuvable');
         this.assertBranch(auth, purchase.branchId);
+        const conv = await this.rates.convert(tx, tenantId, entered, dto.currency);
+        const amount = conv.base;
         // `purchases` est en ajout seul (pas de droit UPDATE) : on sérialise les règlements en
         // verrouillant la fiche du fournisseur, puis on relit les paiements déjà faits.
         await tx.$queryRaw`SELECT id FROM suppliers
@@ -448,7 +485,16 @@ export class PurchasesService {
           auth,
           id,
           purchase.supplierId,
-          { accountId: dto.accountId, amount, note: dto.note?.trim() ?? null },
+          {
+            accountId: dto.accountId,
+            amount,
+            note: dto.note?.trim() ?? null,
+            fx: {
+              currency: conv.currency,
+              foreignAmount: conv.foreignAmount,
+              exchangeRate: conv.exchangeRate,
+            },
+          },
           key,
         );
         await this.audit.record(tx, {

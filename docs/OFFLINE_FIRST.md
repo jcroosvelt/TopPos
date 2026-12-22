@@ -27,7 +27,7 @@ ou décision du responsable, elle est rejouée explicitement. Aucun stock négat
 - **Non testé sur un appareil Android réel, ni contre la base Neon réelle.** Tests : Flutter (sembast mémoire/fichier, faux serveur),
   backend sur PostgreSQL local réel. Le build Web release compile.
 - Stock affiché hors ligne : **indicatif** (ventes d'autres appareils invisibles jusqu'à la prochaine synchronisation).
-- Base locale chiffrée (AES-256-GCM) sur Android/bureau (ADR-015) ; **non chiffrée sur le Web** (IndexedDB). Impression du reçu hors ligne : disponible (PDF local).
+- Base locale chiffrée (AES-256-GCM) sur Android/bureau (ADR-015) ; chiffrée aussi sur le Web mais avec une clé accessible à la page (ADR-015). Impression du reçu hors ligne : disponible (PDF local).
 - Vente à crédit (Phase 5) : le **choix du client exige le réseau** (liste en ligne) ; la vente peut ensuite être mise en file. Le serveur revalide la limite à la synchronisation (dépassement → `needs_review`). Règlements, achats et dépenses : en ligne seulement. Seule `sale.create` est synchronisée.
 - Horloge d'appareil fausse : l'heure de vente est bornée à « maintenant » côté serveur, mais une horloge très en retard
   date la vente trop tôt (au-delà de 30 jours : à vérifier).

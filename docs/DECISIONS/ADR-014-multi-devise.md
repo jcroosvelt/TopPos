@@ -1,6 +1,6 @@
 # ADR-014 — Paiements clients multi-devises
 
-**Statut** : accepté (2026-12-19). Migration `20261228000000_multi_currency` (+ retour arrière : refuse si des taux ou des paiements en devise existent).
+**Statut** : accepté (2026-12-19, étendu 2026-12-22). Migrations `20261228000000_multi_currency` (taux + paiements de vente) et `20261229000000_multi_currency_purchases_expenses` (règlements fournisseurs et dépenses), chacune avec retour arrière refusant s'il existe des données en devise.
 
 ## Décisions
 - **Taux de change en ajout seul** (`exchange_rates`) : unités de devise de base pour 1 unité de devise étrangère (8 décimales). Le dernier taux enregistré fait foi ; l'historique est conservé.
@@ -9,7 +9,8 @@
   (`arrondi(montant × taux)`, 4 décimales) et enregistre sur `sale_payments` : montant en devise de base, `currency`, `foreign_amount`, `exchange_rate`.
   Sans taux : erreur `rate_missing` (422). Tous les calculs (total payé, monnaie, crédit, points fidélité, caisse) utilisent l'équivalent en devise de base.
 - **Rejeu idempotent** : un paiement en devise est comparé à l'équivalent déjà enregistré (le taux a pu changer entre-temps).
+- **Extension aux décaissements** : `currency` optionnel sur `POST /purchases` (`payments[]`), `POST /purchases/:id/payments`, `POST /purchase-orders/:id/receive` (`payments[]`) et `POST /expenses`. Même conversion (`ExchangeRatesService.convert`), même figeage devise/montant/taux ; le rejeu compare le montant saisi.
 - La comptabilité reste en devise de base : l'espèce étrangère est comptée à son équivalent au taux de la vente.
 
 ## Limites
-Ventes uniquement (achats, dépenses, comptes financiers restent en devise de base) ; pas de rendu de monnaie en devise étrangère (la monnaie est rendue en devise de base) ; pas d'écran Flutter dédié.
+**Comptes financiers** : un compte reste tenu en devise de base (pas de compte multi-devises) ; un règlement en devise est débité à sa contre-valeur. **Monnaie rendue** : toujours en devise de base (choix assumé, évite un second arrondi). Les écrans de saisie Flutter des paiements en devise (POS, achats, dépenses) ne sont pas faits : seul l'enregistrement des taux l'est (Paramètres).

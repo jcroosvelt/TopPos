@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/shell/app_shell.dart';
+import '../../operations/operations_providers.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../../core/format/amount.dart';
@@ -68,6 +69,19 @@ class CustomerDetailPage extends ConsumerWidget {
                             ),
                           ],
                         ),
+                        ref
+                            .watch(customerLoyaltyProvider(customerId))
+                            .maybeWhen(
+                              data: (l) => Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.sm,
+                                ),
+                                child: Text(
+                                  'Points fidélité : ${l['balance']}',
+                                ),
+                              ),
+                              orElse: () => const SizedBox.shrink(),
+                            ),
                         if (isPositiveAmount(c.balance) &&
                             (profileOf(ref)?.can('customers.view') ?? false))
                           Padding(

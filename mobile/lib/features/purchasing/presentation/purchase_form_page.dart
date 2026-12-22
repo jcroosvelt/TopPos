@@ -70,7 +70,7 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
     if (!mounted) return;
     final line = await showDialog<PurchaseLineInput>(
       context: context,
-      builder: (_) => _LineDialog(products: products),
+      builder: (_) => PurchaseLineDialog(products: products),
     );
     if (line != null) {
       setState(() => _lines.removeWhere((l) => l.variantId == line.variantId));
@@ -272,16 +272,16 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
 String formatCentsText(int cents) =>
     '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
 
-class _LineDialog extends StatefulWidget {
-  const _LineDialog({required this.products});
+class PurchaseLineDialog extends StatefulWidget {
+  const PurchaseLineDialog({super.key, required this.products});
 
   final List<Product> products;
 
   @override
-  State<_LineDialog> createState() => _LineDialogState();
+  State<PurchaseLineDialog> createState() => PurchaseLineDialogState();
 }
 
-class _LineDialogState extends State<_LineDialog> {
+class PurchaseLineDialogState extends State<PurchaseLineDialog> {
   final _qty = TextEditingController(text: '1');
   final _cost = TextEditingController();
   ({Product product, Variant variant})? _picked;

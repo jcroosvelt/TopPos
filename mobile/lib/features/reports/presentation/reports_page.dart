@@ -1,3 +1,4 @@
+import 'package:file_saver/file_saver.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -350,6 +351,41 @@ class _ReportTableView extends ConsumerWidget {
                 }
               },
             ),
+            for (final f in const ['xlsx', 'pdf'])
+              TextButton.icon(
+                icon: Icon(
+                  f == 'pdf'
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.table_chart_outlined,
+                ),
+                label: Text(f.toUpperCase()),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  try {
+                    final bytes = await ref
+                        .read(reportsRepositoryProvider)
+                        .binary(path, f);
+                    await FileSaver.instance.saveFile(
+                      name: 'rapport-${table.title}'.replaceAll(
+                        RegExp(r'[^A-Za-z0-9._-]+'),
+                        '_',
+                      ),
+                      bytes: Uint8List.fromList(bytes),
+                      fileExtension: f,
+                      mimeType: f == 'pdf'
+                          ? MimeType.pdf
+                          : MimeType.microsoftExcel,
+                    );
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Export $f enregistré.')),
+                    );
+                  } catch (e) {
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(errorText(e))),
+                    );
+                  }
+                },
+              ),
           ],
         ),
         if (table.rows.isEmpty)

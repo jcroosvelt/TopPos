@@ -57,6 +57,26 @@ class ApiClient {
     return _decode(response);
   }
 
+  /// GET binaire (export XLSX/PDF) : mêmes authentification et gestion d'erreurs.
+  Future<List<int>> getBytes(String path, String accept) async {
+    var response = await _once('GET', path, null, true, {'Accept': accept});
+    if (response.statusCode == 401 && onUnauthorized != null) {
+      final renewed = await onUnauthorized!();
+      if (renewed != null) {
+        response = await _once('GET', path, null, true, {'Accept': accept});
+      }
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.bodyBytes;
+    }
+    _decode(response);
+    throw ApiException(
+      statusCode: response.statusCode,
+      code: 'http_${response.statusCode}',
+      message: 'Erreur du serveur.',
+    );
+  }
+
   /// GET renvoyant le corps brut (export CSV). Même authentification et même gestion d'erreurs.
   Future<String> getText(String path) async {
     var response = await _once('GET', path, null, true, {'Accept': 'text/csv'});

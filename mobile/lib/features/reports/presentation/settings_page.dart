@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../catalog/presentation/products_page.dart';
+import '../../operations/settings_cards.dart';
 import '../domain/report_models.dart';
 import 'reports_providers.dart';
 
@@ -145,6 +146,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
           const Text(
             'Vous pouvez consulter ces paramètres mais pas les modifier.',
           ),
+        const OperationsSettingsCards(),
       ],
     );
   }

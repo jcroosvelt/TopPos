@@ -10,6 +10,7 @@ import '../../catalog/presentation/products_page.dart';
 import '../../finance/presentation/finance_providers.dart';
 import '../../sales/presentation/sales_providers.dart';
 import '../domain/purchasing_models.dart';
+import '../../operations/operations_providers.dart';
 import 'purchasing_providers.dart';
 
 /// Achats fournisseurs : dettes en cours, historique et règlement du reste dû.
@@ -41,6 +42,22 @@ class PurchasesPage extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/purchase-orders'),
+                      icon: const Icon(Icons.assignment_outlined),
+                      label: const Text('Bons de commande'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/transfers'),
+                      icon: const Icon(Icons.swap_horiz),
+                      label: const Text('Transferts'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
                 Text(
                   'Dettes fournisseurs',
                   style: Theme.of(context).textTheme.titleMedium,
@@ -96,6 +113,7 @@ class PurchasesPage extends ConsumerWidget {
                                   subtitle: Text(
                                     'Total ${showAmount(p.total)} · payé ${showAmount(p.paid)}',
                                   ),
+                                  onLongPress: () => _cancel(context, ref, p),
                                   trailing: isPositiveAmount(p.due)
                                       ? TextButton(
                                           onPressed: () =>
@@ -122,6 +140,23 @@ class PurchasesPage extends ConsumerWidget {
     );
   }
 
+  /// Annulation (appui long) : retourne tout le reste au fournisseur, motif obligatoire.
+  Future<void> _cancel(
+    BuildContext context,
+    WidgetRef ref,
+    PurchaseSummary p,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _VoidDialog(purchase: p),
+    );
+    if (ok == true) {
+      ref.invalidate(purchasesProvider);
+      ref.invalidate(supplierBalancesProvider);
+      ref.invalidate(accountsProvider);
+    }
+  }
+
   Future<void> _pay(
     BuildContext context,
     WidgetRef ref,
@@ -137,6 +172,94 @@ class PurchasesPage extends ConsumerWidget {
       ref.invalidate(supplierBalancesProvider);
       ref.invalidate(accountsProvider);
     }
+  }
+}
+
+class _VoidDialog extends ConsumerStatefulWidget {
+  const _VoidDialog({required this.purchase});
+  final PurchaseSummary purchase;
+  @override
+  ConsumerState<_VoidDialog> createState() => _VoidDialogState();
+}
+
+class _VoidDialogState extends ConsumerState<_VoidDialog> {
+  final _reason = TextEditingController();
+  final _key = newIdempotencyKey();
+  String? _accountId;
+  String? _error;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_reason.text.trim().isEmpty) {
+      setState(() => _error = 'Le motif est obligatoire.');
+      return;
+    }
+    try {
+      await ref
+          .read(operationsRepositoryProvider)
+          .voidPurchase(
+            widget.purchase.id,
+            _key,
+            _reason.text.trim(),
+            _accountId,
+          );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() => _error = errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = ref.watch(accountsProvider);
+    return AlertDialog(
+      title: Text('Annuler ${widget.purchase.number}'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Le stock restant est sorti, la dette est réduite d\'abord ; '
+              'le surplus déjà payé est remboursé sur le compte choisi.',
+            ),
+            TextField(
+              controller: _reason,
+              decoration: const InputDecoration(labelText: 'Motif'),
+            ),
+            accounts.maybeWhen(
+              data: (list) => DropdownButtonFormField<String>(
+                initialValue: _accountId,
+                hint: const Text('Compte de remboursement'),
+                items: [
+                  for (final a in list)
+                    DropdownMenuItem(value: a.id, child: Text(a.name)),
+                ],
+                onChanged: (v) => setState(() => _accountId = v),
+              ),
+              orElse: () => const SizedBox.shrink(),
+            ),
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Fermer'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text("Annuler l'achat")),
+      ],
+    );
   }
 }
 

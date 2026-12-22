@@ -138,7 +138,7 @@ Tous : `reports.view`, filtres `from`/`to` (jours dans le fuseau du commerce, bo
 | `GET /reports/returns` | période | retours par jour (date du retour) |
 | `GET /reports/stock` | `branchId`, `lowOnly=true` | quantité, seuil, valeur au coût |
 | `GET/PUT /loyalty/program` | `customers.view` / `settings.manage` | programme de fidélité (`spendPerPoint`, `pointValue`, `enabled`) ; crée/active le moyen de paiement `loyalty` |
-| `GET/POST /exchange-rates`, `GET /exchange-rates/history` | `sales.create` / `settings.manage` | taux de change (ajout seul) ; `payments[].currency` sur `POST /sales` convertit au dernier taux ; erreur `rate_missing` |
+| `GET/POST /exchange-rates`, `GET /exchange-rates/history` | `sales.create` / `settings.manage` | taux de change (ajout seul) ; `currency` optionnel sur `payments[]` des ventes et achats, sur les règlements d'achat et les dépenses : converti au dernier taux ; erreur `rate_missing` |
 | `GET /customers/:id/loyalty`, `POST …/loyalty/adjust` | `customers.view` / `customers.manage` | solde, historique, ajustement (motif obligatoire) ; erreurs `insufficient_points`, `loyalty_amount_invalid`, `loyalty_disabled` |
 | `GET /reports/aged-debts` | `kind=customers\|suppliers`, `asOf` | balance âgée (FIFO), tranches 0–30/31–60/61–90/>90 j |
 | `GET /reports/purchases` | `groupBy=day\|supplier` | total, retourné, payé net, reste dû |

@@ -31,7 +31,7 @@
   un XSS pourrait l'exploiter. Compteurs de limitation de débit en mémoire d'instance.
 - **Rotation du `JWT_SECRET`** : change = déconnexion de tous les utilisateurs (les jetons de
   rafraîchissement restent valides : ils sont opaques).
-- **Base locale** : chiffrée AES-256-GCM sur Android/bureau, clé dans le Keystore (ADR-015) ; **non chiffrée sur le Web**. Sauvegardes chiffrées testées : Phase 9.
+- **Base locale** : chiffrée AES-256-GCM sur Android/bureau, clé dans le Keystore (ADR-015) ; Web : chiffrée aussi, mais la clé reste accessible à la page (XSS). Sauvegardes chiffrées testées : Phase 9.
 
 ## Dépendances
 `npm audit --omit=dev` signale 3 vulnérabilités « high » sur la chaîne `prisma → @prisma/config →

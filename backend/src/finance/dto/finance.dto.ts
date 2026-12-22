@@ -47,6 +47,8 @@ export class CreateExpenseDto {
   @IsUUID() categoryId!: string;
   @IsUUID() accountId!: string;
   @IsMoney() amount!: string;
+  /** Devise étrangère (ISO 4217) ; absente = devise de base. Converti au dernier taux. */
+  @IsOptional() @Matches(/^[A-Z]{3}$/) currency?: string;
   @IsString() @Length(1, 300) description!: string;
   /** AAAA-MM-JJ ; défaut : aujourd'hui. */
   @IsOptional() @Matches(DATE) expenseDate?: string;
