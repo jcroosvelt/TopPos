@@ -32,6 +32,7 @@ Vercel (Project → Settings → Environment Variables), une valeur distincte pa
 | `SWAGGER_ENABLED` | `false` recommandé en production tant que l'API n'est pas publique |
 | `JWT_SECRET` | **secret** de signature des jetons d'accès (≥ 32 caractères aléatoires, distinct par environnement) |
 | `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `PASSWORD_SCRYPT_LOG_N` | durées et coûts d'authentification (défauts : 900 s, 30 j, 5, 15 min, 17) |
+| `PLATFORM_TOKEN_TTL_SECONDS` | durée du jeton de l'éditeur (défaut 1800 s) |
 | `DB_POOL_MAX`, `THROTTLE_*`, `LOG_LEVEL` | réglages |
 
 L'application Flutter ne reçoit **jamais** d'identifiants Neon : uniquement `API_BASE_URL`.

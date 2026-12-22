@@ -152,3 +152,22 @@ Tous : `reports.view`, filtres `from`/`to` (jours dans le fuseau du commerce, bo
 
 Codes : `branch_forbidden` (403) ; paramètre invalide → 400.
 
+
+## Administration centrale et licences (Phase 7)
+
+### Côté commerce
+- `GET /license/status` — état de la licence relu côté serveur (`state`, `valid`, `expiresAt`, `offlineGraceHours`, `limits`, `modules`, `validatedAt`). Accessible même licence inactive, comme `auth/me` et `auth/logout`. `auth/login`, `auth/refresh` et `auth/me` renvoient aussi `profile.license`.
+- Toute autre route répond **403 `license_inactive`** (champ `licenseState` : `expired`, `suspended`, `revoked`, `draft`, `none`, `not_started`, `installation_suspended`, `installation_inactive`) si l'installation/la licence n'est pas valide, **403 `license_limit_reached`** (`limit`, `max`) au-delà d'un plafond, **403 `module_disabled`** (`module`) pour un module hors contrat.
+
+### Côté éditeur (`/admin/*`, jeton d'audience plateforme)
+| Route | Rôle |
+| --- | --- |
+| `POST /admin/auth/login`, `GET /admin/auth/me`, `POST /admin/auth/change-password` | connexion (5/min), profil, changement de mot de passe (obligatoire au 1er accès) |
+| `GET/POST /admin/clients`, `GET/PATCH /admin/clients/:id` | dossiers clients |
+| `GET/POST /admin/installations`, `GET /admin/installations/:id` | liste/détail (licences, modules, support, dernière validation, version) ; `POST` prépare l'installation (mot de passe temporaire du propriétaire renvoyé **une fois**) |
+| `POST /admin/installations/:id/{activate,suspend,reactivate,decommission}` | cycle de vie (`decommission` archive l'entreprise et révoque les sessions) |
+| `PUT /admin/installations/:id/modules`, `PUT …/version`, `POST …/support` | modules contractuels, version déployée, suivi support/mise à jour/sauvegarde |
+| `GET/POST /admin/licenses`, `PATCH /admin/licenses/:id` | création (clé `TP-…` renvoyée **une fois**), limites, tolérance hors ligne, formule |
+| `POST /admin/licenses/:id/{activate,renew,suspend,revoke}`, `GET …/events` | cycle de vie et historique ; 409 `active_license_exists` |
+| `GET /admin/audit?installationId=&limit=` | journal d'audit de l'éditeur |
+Erreurs : 401 sans jeton éditeur (un jeton de commerce est refusé), 403 `password_change_required`, 400 `invalid_transition`/`invalid_period`.

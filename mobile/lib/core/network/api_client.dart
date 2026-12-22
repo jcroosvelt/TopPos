@@ -9,12 +9,16 @@ class ApiException implements Exception {
     required this.statusCode,
     required this.code,
     required this.message,
+    this.licenseState,
   });
 
   /// 0 = pas de réponse du serveur (réseau, délai).
   final int statusCode;
   final String code;
   final String message;
+
+  /// État de licence renvoyé avec une erreur `license_inactive`.
+  final String? licenseState;
 
   bool get isNetwork => statusCode == 0;
 
@@ -156,13 +160,42 @@ class ApiClient {
     throw ApiException(
       statusCode: response.statusCode,
       code: code,
-      message: _messageFor(code, response.statusCode),
+      message: code == 'license_inactive'
+          ? _licenseMessage(
+              error is Map ? error['licenseState'] as String? : null,
+            )
+          : _messageFor(code, response.statusCode),
+      licenseState: error is Map ? error['licenseState'] as String? : null,
     );
+  }
+
+  static String _licenseMessage(String? state) {
+    switch (state) {
+      case 'expired':
+        return 'La licence a expiré. Contactez votre revendeur TopPos.';
+      case 'suspended':
+        return 'La licence est suspendue. Contactez votre revendeur TopPos.';
+      case 'revoked':
+        return 'La licence a été révoquée. Contactez votre revendeur TopPos.';
+      case 'installation_suspended':
+        return "L'installation est suspendue. Contactez votre revendeur TopPos.";
+      case 'draft':
+      case 'none':
+      case 'installation_inactive':
+      case 'not_started':
+        return "Cette installation n'est pas encore activée par l'éditeur.";
+      default:
+        return 'Licence non valide. Contactez votre revendeur TopPos.';
+    }
   }
 
   /// Messages fixes (jamais le texte brut du serveur) : pas de fuite, et traduits.
   static String _messageFor(String code, int status) {
     switch (code) {
+      case 'license_limit_reached':
+        return 'Limite de votre contrat atteinte. Contactez votre revendeur TopPos.';
+      case 'module_disabled':
+        return "Cette fonction n'est pas incluse dans votre contrat.";
       case 'invalid_credentials':
         return 'Entreprise, e-mail ou mot de passe incorrect.';
       case 'account_locked':

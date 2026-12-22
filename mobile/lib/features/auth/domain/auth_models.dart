@@ -1,3 +1,5 @@
+import '../../license/license_info.dart';
+
 /// Profil de l'utilisateur connecté tel que renvoyé par l'API.
 class UserProfile {
   const UserProfile({
@@ -9,6 +11,7 @@ class UserProfile {
     required this.branchId,
     required this.permissions,
     required this.mustChangePassword,
+    this.license,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -25,6 +28,9 @@ class UserProfile {
         for (final p in json['permissions'] as List<dynamic>) p as String,
       },
       mustChangePassword: json['mustChangePassword'] as bool,
+      license: json['license'] is Map<String, dynamic>
+          ? LicenseInfo.fromJson(json['license'] as Map<String, dynamic>)
+          : null,
     );
   }
 
@@ -36,6 +42,7 @@ class UserProfile {
     'branchId': branchId,
     'permissions': permissions.toList(),
     'mustChangePassword': mustChangePassword,
+    if (license != null) 'license': license!.toJson(),
   };
 
   final String userId;
@@ -46,6 +53,9 @@ class UserProfile {
   final String? branchId;
   final Set<String> permissions;
   final bool mustChangePassword;
+
+  /// Dernière licence validée par le serveur (absente d'un ancien cache).
+  final LicenseInfo? license;
 
   /// L'interface masque ce qui est interdit, mais seul le serveur fait foi.
   bool can(String permission) => permissions.contains(permission);
@@ -59,6 +69,7 @@ class UserProfile {
     branchId: branchId,
     permissions: permissions,
     mustChangePassword: mustChangePassword ?? this.mustChangePassword,
+    license: license,
   );
 }
 

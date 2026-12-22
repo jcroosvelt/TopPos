@@ -3,7 +3,7 @@
 1. **Lire d'abord** `MASTERPROMPT_TOPPOS.md` (spécification de référence) puis `docs/ARCHITECTURE.md`
    et `docs/DECISIONS/` (écarts et hypothèses déjà tranchés).
 2. Travailler **par phases** (plan §14) ; ne pas commencer la phase suivante avant validation.
-   Phase actuelle : **0 à 5 validées ; 6 (rapports et administration) terminée, en attente de validation** → prochaine : Phase 7 (administration centrale et licences).
+   Phase actuelle : **0 à 6 validées ; 7 (administration centrale et licences) terminée, en attente de validation** → prochaine : Phase 8 (voir `MASTERPROMPT_TOPPOS.md` §14).
 3. Rendre compte au format du §17 ; ne jamais présenter un test non exécuté comme réussi.
 
 ## Commandes

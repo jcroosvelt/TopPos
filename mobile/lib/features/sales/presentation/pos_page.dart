@@ -19,6 +19,7 @@ import '../../../core/offline/sync_service.dart';
 import '../../offline/presentation/sync_controller.dart';
 import '../domain/money.dart';
 import '../domain/sales_models.dart';
+import '../../license/license_banner.dart';
 import 'barcode_scanner_dialog.dart';
 import 'sales_providers.dart';
 
@@ -540,7 +541,9 @@ class CartPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     final notifier = ref.read(cartProvider.notifier);
-    final canSell = profileOf(ref)?.can('sales.create') ?? false;
+    final licenseLocked = saleLockedByLicense(ref);
+    final canSell =
+        (profileOf(ref)?.can('sales.create') ?? false) && !licenseLocked;
     return Container(
       color: Colors.white,
       child: Column(
@@ -633,6 +636,15 @@ class CartPanel extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: AppSpacing.md),
+                if (licenseLocked)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Text(
+                      "Licence : encaissement suspendu. Connectez l'appareil à Internet ou contactez votre revendeur TopPos.",
+                      key: Key('license-locked'),
+                      style: TextStyle(color: Color(0xFFB3261E)),
+                    ),
+                  ),
                 FilledButton.icon(
                   key: const Key('pay-button'),
                   style: FilledButton.styleFrom(

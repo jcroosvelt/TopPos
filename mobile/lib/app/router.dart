@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/admin/admin_pages.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/brand_logo.dart';
 import '../features/auth/presentation/change_password_page.dart';
@@ -46,10 +47,15 @@ abstract final class AppRoutes {
   static const reports = '/reports';
   static const audit = '/audit';
   static const settings = '/settings';
+
+  /// Espace de l'éditeur : aucun lien depuis l'application des commerces.
+  static const admin = '/admin';
 }
 
 /// Règle d'accès unique, testable : où doit se trouver l'utilisateur selon son état ?
 String? redirectFor(AuthState auth, String location) {
+  // L'espace éditeur a sa propre authentification (jeton distinct, en mémoire).
+  if (location == AppRoutes.admin) return null;
   switch (auth) {
     case AuthUnknown():
       return null; // écran de chargement affiché par le routeur lui-même
@@ -160,6 +166,10 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.settings,
         builder: (context, state) => const SettingsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.admin,
+        builder: (context, state) => const AdminGatePage(),
       ),
       GoRoute(
         path: AppRoutes.login,

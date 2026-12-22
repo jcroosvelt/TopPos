@@ -57,8 +57,9 @@ garantit qu'une répétition ne peut jamais produire un second effet.
 `client_companies`, `installations` (1-1 avec `tenants`), `installation_licenses` (hash de clé,
 période, tolérance hors ligne, plafonds ; **une seule licence active** par installation),
 `license_events` (**append-only**), `installation_modules`.
-Ces tables **ne sont pas** protégées par RLS tenant : elles ne seront atteintes que par des routes
-`/admin/*` réservées au super-administrateur (Phase 7).
+Depuis la Phase 7 (migration `20261230000000`) : RLS **FORCE** « plateforme » (`app_is_platform()`, GUC `app.platform`), plus
+`platform_admins`, `platform_audit_logs` (ajout seul) et `support_records` (ajout seul). Un commerce ne lit que SA propre installation,
+SA licence et SES modules (lecture seule). Colonnes ajoutées : `installation_licenses.plan_name/key_hint`, `installations.suspended_reason`.
 
 ## 3. Isolation : matrice RLS
 
@@ -67,7 +68,7 @@ Ces tables **ne sont pas** protégées par RLS tenant : elles ne seront atteinte
 | `tenants` | ✅ | `id = app_current_tenant_id()` |
 | `businesses`, `branches`, `devices`, `roles`, `role_permissions`, `memberships`, `user_permissions`, `refresh_sessions`, `audit_logs`, `sync_operations` | ✅ | `tenant_id = app_current_tenant_id()` (lecture **et** écriture) |
 | `users`, `permissions` | ❌ | données globales sans contenu commercial |
-| tables d'administration centrale | ❌ | accès par rôle applicatif uniquement (Phase 7) |
+| `client_companies`, `installations`, `installation_licenses`, `license_events`, `installation_modules`, `support_records`, `platform_admins`, `platform_audit_logs` | ✅ | `app_is_platform()` ; lecture seule de SA ligne pour un commerce (`installations`, `installation_licenses`, `installation_modules`) |
 
 Le contexte est fixé **par transaction** (`set_config('app.tenant_id', …, true)`) ; il ne peut pas
 fuiter vers une autre requête du pool. **Sans contexte, aucune ligne n'est visible** (échec fermé).

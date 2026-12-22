@@ -7,6 +7,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../license/license_banner.dart';
 import '../domain/api_health.dart';
 import 'system_status_providers.dart';
 
@@ -67,6 +68,7 @@ class HomePage extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
+              const LicenseBanner(),
               if (profile != null) ...[
                 _ProfileCard(profile: profile),
                 const SizedBox(height: AppSpacing.lg),

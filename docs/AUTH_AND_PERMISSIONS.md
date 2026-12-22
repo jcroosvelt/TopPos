@@ -46,5 +46,8 @@ Le **crédit** (`sales.credit`) et les **remises** (`sales.discount`) ne sont pa
 par l'entreprise (sauf Propriétaire) ; l'interface masque les entrées de menu sans permission, mais **le serveur reste l'autorité**.
 
 ## Super administrateur éditeur
-Réservé à l'éditeur, jamais attribuable dans une entreprise. **Non implémenté** (Phase 7) : la création d'entreprise passe
-par `npm run provision:tenant`.
+Réservé à l'éditeur, jamais attribuable dans une entreprise (ADR-016). Comptes dans `platform_admins`, créés **uniquement** par
+`npm run platform:create-admin` (mot de passe temporaire affiché une fois, changement obligatoire). Connexion `POST /admin/auth/login`,
+jeton JWT d'audience `toppos-platform` (30 min, sans rafraîchissement), compte relu à chaque requête, verrouillage après échecs.
+Un jeton de commerce est refusé sur `/admin/*` et inversement. Aucune inscription ni création de compte éditeur en HTTP.
+Création d'entreprise : `POST /admin/installations` (installation planifiée, sans licence) ou `npm run provision:tenant`.

@@ -1,5 +1,21 @@
 # Changelog
 
+## [Phase 7 — Administration centrale et licences] — 2026-12-22 (en attente de validation)
+
+### Ajouté (backend, migration `20261230000000_platform_admin`, ADR-016)
+- **Espace éditeur** `/admin/*` : comptes `platform_admins` (script `npm run platform:create-admin`), jeton d'audience distincte, clients, installations (préparation, activation, suspension, désactivation), licences (création, activation, renouvellement, suspension, révocation, limites, tolérance hors ligne), modules contractuels, suivi support/version, journal d'audit éditeur (ajout seul).
+- **Validation de licence côté serveur** à chaque requête et à la connexion ; limites (succursales, appareils, utilisateurs) et modules (fidélité, multi-devises, bons de commande) appliqués par le serveur ; `GET /license/status`.
+- **RLS « plateforme »** sur les tables d'administration (qui n'en avaient pas) ; un commerce ne lit que sa propre licence.
+- Le provisionnement crée dossier client + installation (+ licence 365 j pour `provision:tenant`) ; reprise des entreprises existantes.
+- Erreurs : les champs `licenseState`, `limit`, `max`, `module`, `retryAfterSeconds` sont désormais transmis dans `error`.
+
+### Ajouté (Flutter)
+- Mémorisation de la licence validée, **tolérance hors ligne** (encaissement suspendu au-delà), bandeau d'avertissement, messages d'erreur de licence.
+- **Espace Super Admin** à l'adresse `/admin` (non lié depuis l'écran des commerces) : connexion, installations, licences, modules, support, clients, audit.
+
+### Non réalisé
+Édition des limites dans l'interface Flutter (API disponible), MFA éditeur, application des migrations à Neon, déploiement.
+
 ## [Complément — reste des phases 2 à 6] — 2026-12-19
 
 ### Ajouté (backend, migrations `20261225…20261228`, ADR-010 à 015)

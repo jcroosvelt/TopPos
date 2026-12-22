@@ -17,7 +17,7 @@ Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](../MASTERPROMPT_TOPPO
 | Rapports | tableau de bord, rapports détaillés, export CSV, alertes, paramètres |
 
 ## Ce qui n'existe pas encore
-Administration centrale éditeur et licences (Phase 7), paiement mobile réel (nécessite un prestataire et ses identifiants),
+Paiement mobile réel (nécessite un prestataire et ses identifiants),
 interfaces Flutter des compléments backend (retours fournisseurs, bons de commande, transferts, fidélité, taux de change, exports), extensions sectorielles. Voir les limites de chaque ADR et `CHANGELOG.md`.
 
 ## Où lire quoi

@@ -78,7 +78,9 @@ base Neon par le propriétaire du compte (voir [DEPLOYMENT.md](DEPLOYMENT.md)).
 | `access/` | Catalogue de permissions, rôles système, règle anti-escalade |
 | `users/`, `roles/`, `branches/`, `business/`, `devices/` | Gestion de l'entreprise (permissions dédiées) |
 | `audit/` | Journal d'audit (lecture) et service d'écriture transactionnelle |
-| `provisioning/` | Création d'une entreprise (script éditeur `provision:tenant`) |
+| `provisioning/` | Création d'une entreprise (script éditeur `provision:tenant`, API `/admin/installations`) |
+| `licensing/` | Validation de licence côté serveur, limites et modules contractuels, `GET /license/status` |
+| `platform/` | Administration centrale de l'éditeur : authentification, clients, installations, licences, support, audit (`/admin/*`) |
 | `catalog/`, `stock/` | Catalogue à variantes, journal de stock append-only (ADR-005) |
 | `sales/` | Sessions de caisse, ventes, paiements, annulations, retours (ADR-006) |
 | `bootstrap.ts` | Configuration commune serveur local / serverless |
