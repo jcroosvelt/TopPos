@@ -21,6 +21,7 @@ import { CurrentAdmin } from './decorators';
 import {
   AdminChangePasswordDto,
   AdminLoginDto,
+  MfaCodeDto,
   AppVersionDto,
   CreateClientDto,
   CreateInstallationDto,
@@ -49,7 +50,7 @@ export class PlatformAuthController {
   @HttpCode(200)
   @Throttle({ default: { limit: authLimit(5), ttl: 60_000 } })
   login(@Body() dto: AdminLoginDto, @Req() req: Request) {
-    return this.auth.login(dto.email, dto.password, req.requestId);
+    return this.auth.login(dto.email, dto.password, req.requestId, dto.code);
   }
 
   @Get('me')
@@ -58,6 +59,37 @@ export class PlatformAuthController {
   @ApiBearerAuth()
   me(@CurrentAdmin() admin: PlatformAdminContext) {
     return this.auth.profile(admin);
+  }
+
+  @Post('mfa/setup')
+  @UseGuards(PlatformGuard)
+  @ApiBearerAuth()
+  mfaSetup(@CurrentAdmin() admin: PlatformAdminContext) {
+    return this.auth.mfaSetup(admin);
+  }
+
+  @Post('mfa/enable')
+  @HttpCode(204)
+  @UseGuards(PlatformGuard)
+  @Throttle({ default: { limit: authLimit(5), ttl: 60_000 } })
+  @ApiBearerAuth()
+  async mfaEnable(
+    @CurrentAdmin() admin: PlatformAdminContext,
+    @Body() dto: MfaCodeDto,
+  ): Promise<void> {
+    await this.auth.mfaEnable(admin, dto.code);
+  }
+
+  @Post('mfa/disable')
+  @HttpCode(204)
+  @UseGuards(PlatformGuard)
+  @Throttle({ default: { limit: authLimit(5), ttl: 60_000 } })
+  @ApiBearerAuth()
+  async mfaDisable(
+    @CurrentAdmin() admin: PlatformAdminContext,
+    @Body() dto: MfaCodeDto,
+  ): Promise<void> {
+    await this.auth.mfaDisable(admin, dto.code, dto.password ?? '');
   }
 
   @Post('change-password')
@@ -196,6 +228,11 @@ export class PlatformController {
   @HttpCode(200)
   activateLicense(@CurrentAdmin() a: PlatformAdminContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.platform.activateLicense(a, id);
+  }
+  @Post('licenses/:id/rotate-key')
+  @HttpCode(200)
+  rotateKey(@CurrentAdmin() a: PlatformAdminContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.platform.rotateLicenseKey(a, id);
   }
   @Post('licenses/:id/renew')
   @HttpCode(200)

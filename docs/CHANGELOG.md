@@ -13,8 +13,11 @@
 - Mémorisation de la licence validée, **tolérance hors ligne** (encaissement suspendu au-delà), bandeau d'avertissement, messages d'erreur de licence.
 - **Espace Super Admin** à l'adresse `/admin` (non lié depuis l'écran des commerces) : connexion, installations, licences, modules, support, clients, audit.
 
+### Complément (migration `20261231000000_platform_admin_mfa`)
+MFA TOTP de l'éditeur, détection de recul d'horloge hors ligne, réémission de clé de licence, édition des limites/tolérance dans Flutter.
+
 ### Non réalisé
-Édition des limites dans l'interface Flutter (API disponible), MFA éditeur, application des migrations à Neon, déploiement.
+Application des migrations à Neon, déploiement (non autorisés). MFA non obligatoire, pas de codes de secours.
 
 ## [Complément — reste des phases 2 à 6] — 2026-12-19
 

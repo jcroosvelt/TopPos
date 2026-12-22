@@ -12,6 +12,7 @@ import { PasswordService } from '../auth/password.service';
 import { TokenService } from '../auth/token.service';
 import { APP_ENV, AppEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { newSecret, otpauthUri, seal, unseal, verifyCode } from './totp';
 import { PlatformAuditService } from './platform-audit.service';
 import type { PlatformAdminContext } from './platform.types';
 
@@ -58,7 +59,7 @@ export class PlatformAuthService {
     }
   }
 
-  async login(email: string, password: string, requestId?: string) {
+  async login(email: string, password: string, requestId?: string, code?: string) {
     const admin = await this.prisma.withPlatform((tx) =>
       tx.platformAdmin.findUnique({ where: { email } }),
     );
@@ -80,7 +81,22 @@ export class PlatformAuthService {
     }
     const ok =
       admin.status === 'active' && (await this.passwords.verify(password, admin.passwordHash));
-    if (!ok) {
+    // Deuxième facteur : vérifié AVANT de réussir, avec la même réponse qu'un mauvais mot de passe.
+    let mfaStep: number | null = null;
+    let mfaOk = true;
+    if (ok && admin.totpEnabled && admin.totpSecretEnc) {
+      mfaStep = code
+        ? verifyCode(unseal(admin.totpSecretEnc, this.env.JWT_SECRET), code, admin.totpLastStep)
+        : null;
+      mfaOk = mfaStep !== null;
+      if (!code && !mfaOk) {
+        throw new UnauthorizedException({
+          code: 'mfa_required',
+          message: 'Code de vérification requis',
+        });
+      }
+    }
+    if (!ok || !mfaOk) {
       await this.prisma.withPlatform(async (tx) => {
         const failures = admin.failedLoginCount + 1;
         const lock = failures >= this.env.LOGIN_MAX_FAILURES;
@@ -106,7 +122,12 @@ export class PlatformAuthService {
     await this.prisma.withPlatform(async (tx) => {
       await tx.platformAdmin.update({
         where: { id: admin.id },
-        data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: now,
+          ...(mfaStep !== null ? { totpLastStep: BigInt(mfaStep) } : {}),
+        },
       });
       await this.audit.record(tx, {
         adminId: admin.id,
@@ -126,7 +147,68 @@ export class PlatformAuthService {
         fullName: admin.fullName,
         mustChangePassword: admin.mustChangePassword,
       }),
+      mfaEnabled: admin.totpEnabled,
     };
+  }
+
+  /** Démarre l'activation : génère un secret (non actif tant qu'un code valide n'est pas confirmé). */
+  async mfaSetup(admin: PlatformAdminContext) {
+    const secret = newSecret();
+    const row = await this.prisma.withPlatform(async (tx) => {
+      const r = await tx.platformAdmin.findUniqueOrThrow({ where: { id: admin.id } });
+      if (r.totpEnabled) throw new ConflictException('La double authentification est déjà active.');
+      await tx.platformAdmin.update({
+        where: { id: admin.id },
+        data: { totpSecretEnc: seal(secret, this.env.JWT_SECRET) },
+      });
+      return r;
+    });
+    return { secret, otpauthUri: otpauthUri(row.email, secret) };
+  }
+
+  async mfaEnable(admin: PlatformAdminContext, code: string): Promise<void> {
+    await this.prisma.withPlatform(async (tx) => {
+      const r = await tx.platformAdmin.findUniqueOrThrow({ where: { id: admin.id } });
+      if (r.totpEnabled || !r.totpSecretEnc)
+        throw new BadRequestException('Activation non démarrée.');
+      const step = verifyCode(unseal(r.totpSecretEnc, this.env.JWT_SECRET), code, null);
+      if (step === null)
+        throw new BadRequestException({ code: 'invalid_code', message: 'Code invalide' });
+      await tx.platformAdmin.update({
+        where: { id: admin.id },
+        data: { totpEnabled: true, totpLastStep: BigInt(step) },
+      });
+      await this.audit.record(tx, {
+        adminId: admin.id,
+        action: 'platform_auth.mfa_enabled',
+        entityType: 'platform_admin',
+        entityId: admin.id,
+        requestId: admin.requestId,
+      });
+    });
+  }
+
+  /** Désactivation : mot de passe ET code courant exigés. */
+  async mfaDisable(admin: PlatformAdminContext, code: string, password: string): Promise<void> {
+    await this.prisma.withPlatform(async (tx) => {
+      const r = await tx.platformAdmin.findUniqueOrThrow({ where: { id: admin.id } });
+      if (!r.totpEnabled || !r.totpSecretEnc)
+        throw new BadRequestException('Double authentification inactive.');
+      const okPw = await this.passwords.verify(password, r.passwordHash);
+      const step = verifyCode(unseal(r.totpSecretEnc, this.env.JWT_SECRET), code, r.totpLastStep);
+      if (!okPw || step === null) throw invalid();
+      await tx.platformAdmin.update({
+        where: { id: admin.id },
+        data: { totpEnabled: false, totpSecretEnc: null, totpLastStep: null },
+      });
+      await this.audit.record(tx, {
+        adminId: admin.id,
+        action: 'platform_auth.mfa_disabled',
+        entityType: 'platform_admin',
+        entityId: admin.id,
+        requestId: admin.requestId,
+      });
+    });
   }
 
   profile(a: PlatformAdminContext) {

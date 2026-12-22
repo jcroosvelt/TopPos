@@ -6,7 +6,12 @@ import '../system_status/presentation/system_status_providers.dart';
 /// État de la session de l'éditeur : jeton gardé UNIQUEMENT en mémoire (jamais persisté),
 /// durée de vie courte fixée par le serveur, pas de rafraîchissement : reconnexion à l'expiration.
 class AdminSession {
-  const AdminSession({required this.email, required this.fullName});
+  const AdminSession({
+    required this.email,
+    required this.fullName,
+    this.mfaEnabled = false,
+  });
+  final bool mfaEnabled;
   final String email;
   final String fullName;
 }
@@ -30,18 +35,23 @@ class AdminSessionController extends Notifier<AdminSession?> {
 
   ApiClient get _api => ref.read(adminApiProvider);
 
-  Future<bool> login(String email, String password) async {
+  Future<bool> login(String email, String password, {String? code}) async {
     final json = await _api.send(
       'POST',
       '/admin/auth/login',
       authenticated: false,
-      body: {'email': email.trim().toLowerCase(), 'password': password},
+      body: {
+        'email': email.trim().toLowerCase(),
+        'password': password,
+        'code': ?code,
+      },
     );
     _api.accessToken = json!['accessToken'] as String;
     final admin = json['admin'] as Map<String, dynamic>;
     state = AdminSession(
       email: admin['email'] as String,
       fullName: admin['fullName'] as String,
+      mfaEnabled: json['mfaEnabled'] as bool? ?? false,
     );
     return admin['mustChangePassword'] as bool;
   }
@@ -51,6 +61,29 @@ class AdminSessionController extends Notifier<AdminSession?> {
     '/admin/auth/change-password',
     body: {'currentPassword': current, 'newPassword': next},
   );
+
+  Future<Map<String, dynamic>> mfaSetup() async =>
+      (await _api.send('POST', '/admin/auth/mfa/setup'))!;
+
+  Future<void> mfaEnable(String code) =>
+      _api.send('POST', '/admin/auth/mfa/enable', body: {'code': code});
+
+  Future<void> mfaDisable(String code, String password) => _api.send(
+    'POST',
+    '/admin/auth/mfa/disable',
+    body: {'code': code, 'password': password},
+  );
+
+  void setMfa(bool enabled) {
+    final s = state;
+    if (s != null) {
+      state = AdminSession(
+        email: s.email,
+        fullName: s.fullName,
+        mfaEnabled: enabled,
+      );
+    }
+  }
 
   void logout() {
     _api.accessToken = null;
@@ -116,6 +149,9 @@ class AdminActions {
 
   Future<void> updateLicense(String id, Map<String, dynamic> body) =>
       _api.send('PATCH', '/admin/licenses/$id', body: body);
+
+  Future<Map<String, dynamic>> rotateKey(String id) async =>
+      (await _api.send('POST', '/admin/licenses/$id/rotate-key'))!;
 
   Future<void> setModules(String installationId, List<String> modules) =>
       _api.send(

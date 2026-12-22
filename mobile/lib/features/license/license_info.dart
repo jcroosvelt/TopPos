@@ -8,6 +8,7 @@ class LicenseInfo {
     required this.expiresAt,
     required this.offlineGraceHours,
     required this.validatedAt,
+    this.receivedAt,
     this.modules = const [],
     this.maxBranches,
     this.maxDevices,
@@ -22,6 +23,8 @@ class LicenseInfo {
       expiresAt: _date(json['expiresAt']),
       offlineGraceHours: (json['offlineGraceHours'] as num?)?.toInt() ?? 72,
       validatedAt: _date(json['validatedAt']) ?? DateTime.now().toUtc(),
+      // Date locale de réception : à la lecture d'un cache, on conserve celle d'origine.
+      receivedAt: _date(json['receivedAt']) ?? DateTime.now().toUtc(),
       modules: [for (final m in (json['modules'] as List? ?? const [])) '$m'],
       maxBranches: (limits['maxBranches'] as num?)?.toInt(),
       maxDevices: (limits['maxDevices'] as num?)?.toInt(),
@@ -35,6 +38,7 @@ class LicenseInfo {
     'expiresAt': expiresAt?.toUtc().toIso8601String(),
     'offlineGraceHours': offlineGraceHours,
     'validatedAt': validatedAt.toUtc().toIso8601String(),
+    'receivedAt': receivedAt?.toUtc().toIso8601String(),
     'modules': modules,
     'limits': {
       'maxBranches': maxBranches,
@@ -53,6 +57,9 @@ class LicenseInfo {
 
   /// Horodatage SERVEUR de la dernière validation (pas l'horloge de l'appareil).
   final DateTime validatedAt;
+
+  /// Horloge de l'appareil au moment de la réponse du serveur (détection d'un recul d'horloge).
+  final DateTime? receivedAt;
   final List<String> modules;
   final int? maxBranches;
   final int? maxDevices;
@@ -74,6 +81,13 @@ class LicenseInfo {
 
   LicenseGate gate(DateTime now) {
     if (!valid) return LicenseGate.locked;
+    // Horloge reculée sous la date de réception : on ne peut pas mesurer la tolérance → bloqué
+    // jusqu'à une nouvelle validation par le serveur (marge de 5 min pour les dérives normales).
+    final rx = receivedAt;
+    if (rx != null &&
+        now.toUtc().isBefore(rx.subtract(const Duration(minutes: 5)))) {
+      return LicenseGate.locked;
+    }
     if (now.toUtc().isAfter(offlineDeadline)) return LicenseGate.locked;
     final exp = expiresAt;
     if (exp != null && now.toUtc().isAfter(exp)) return LicenseGate.grace;
@@ -108,7 +122,7 @@ String licenseGateMessage(LicenseInfo l, LicenseGate g) {
       return 'Votre licence est arrivée à échéance : la tolérance hors ligne est en cours. Renouvelez-la sans attendre.';
     case LicenseGate.locked:
       return l.valid
-          ? "Connectez l'appareil à Internet : la tolérance hors ligne de ${l.offlineGraceHours} h est dépassée, l'encaissement est suspendu."
+          ? "Connectez l'appareil à Internet : la tolérance hors ligne de ${l.offlineGraceHours} h est dépassée (ou l'horloge de l'appareil est incohérente), l'encaissement est suspendu."
           : 'Licence non valide. Contactez votre revendeur TopPos.';
   }
 }

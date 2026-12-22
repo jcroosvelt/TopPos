@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { codeAt } from '../../src/platform/totp';
 import { PlatformAuthService } from '../../src/platform/platform-auth.service';
 import { ApiHarness, NEW_PASSWORD, Tenant, uniq } from './api-harness';
 
@@ -276,6 +277,67 @@ describe('Administration centrale et licences — Phase 7 (PostgreSQL réelle, R
       ]);
       expect(row.status).toBe('archived');
       await api('post', `/admin/installations/${installationId}/activate`).expect(400);
+    });
+  });
+
+  describe('double authentification (TOTP) et clé de licence', () => {
+    it('active le TOTP, l’exige à la connexion, refuse un code rejoué ou faux, puis se désactive', async () => {
+      const email = `mfa-${uniq()}@toppos.test`;
+      const c = await h.app.get(PlatformAuthService).createAdmin(email, 'Mfa');
+      const login = (body: object) => request(h.http).post('/api/v1/admin/auth/login').send(body);
+      const first = await login({ email, password: c.temporaryPassword }).expect(200);
+      await api('post', '/admin/auth/change-password', first.body.accessToken)
+        .send({ currentPassword: c.temporaryPassword, newPassword: NEW_PASSWORD })
+        .expect(204);
+      const tok = (await login({ email, password: NEW_PASSWORD }).expect(200)).body.accessToken;
+      const setup = (await api('post', '/admin/auth/mfa/setup', tok).expect(201)).body;
+      expect(setup.otpauthUri).toContain('otpauth://totp/');
+      const step = () => Math.floor(Date.now() / 30_000);
+      await api('post', '/admin/auth/mfa/enable', tok).send({ code: '000000' }).expect(400);
+      const enableCode = codeAt(setup.secret, step());
+      await api('post', '/admin/auth/mfa/enable', tok).send({ code: enableCode }).expect(204);
+
+      const need = await login({ email, password: NEW_PASSWORD }).expect(401);
+      expect(need.body.error.code).toBe('mfa_required');
+      await login({ email, password: NEW_PASSWORD, code: '123456' }).expect(401);
+      // Le code déjà utilisé à l'activation ne peut pas être rejoué ; on prend le pas suivant.
+      const next = codeAt(setup.secret, step() + 1);
+      await login({ email, password: NEW_PASSWORD, code: enableCode }).expect(401);
+      const ok = await login({ email, password: NEW_PASSWORD, code: next }).expect(200);
+      expect(ok.body.admin.mfaEnabled ?? ok.body.mfaEnabled).toBe(true);
+      await login({ email, password: NEW_PASSWORD, code: next }).expect(401); // rejeu
+      await api('post', '/admin/auth/mfa/disable', tok)
+        .send({ code: codeAt(setup.secret, step() - 1), password: NEW_PASSWORD })
+        .expect(401); // pas déjà consommé mais antérieur au dernier pas accepté
+    });
+
+    it('réémet la clé de licence : nouvelle clé affichée une fois, ancienne invalidée', async () => {
+      const slug = `key-${uniq()}`;
+      const inst = (
+        await api('post', '/admin/installations')
+          .send({
+            legalName: 'Clé SA',
+            slug,
+            baseCurrency: 'HTG',
+            ownerEmail: `o-${uniq()}@k.test`,
+            ownerFullName: 'Patron',
+          })
+          .expect(201)
+      ).body.installationId;
+      const lic = (
+        await api('post', '/admin/licenses')
+          .send({ installationId: inst, expiresAt: inDays(10) })
+          .expect(201)
+      ).body;
+      const rot = (await api('post', `/admin/licenses/${lic.id}/rotate-key`).expect(200)).body;
+      expect(rot.licenseKey).toMatch(/^TP-/);
+      expect(rot.licenseKey).not.toBe(lic.licenseKey);
+      expect(rot.keyHint).toBe(rot.licenseKey.slice(-6));
+      expect(rot.keyHash).toBeUndefined();
+      const ev = (await api('get', `/admin/licenses/${lic.id}/events`).expect(200)).body.map(
+        (e: { eventType: string }) => e.eventType,
+      );
+      expect(ev).toContain('key_rotated');
     });
   });
 

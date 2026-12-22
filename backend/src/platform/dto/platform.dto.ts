@@ -30,6 +30,21 @@ export class AdminLoginDto {
   @IsString()
   @Length(1, 200)
   password!: string;
+
+  /** Code à 6 chiffres, obligatoire si la double authentification est activée. */
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  code?: string;
+}
+
+export class MfaCodeDto {
+  @Matches(/^\d{6}$/)
+  code!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  password?: string;
 }
 
 export class AdminChangePasswordDto {

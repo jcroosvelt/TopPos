@@ -337,6 +337,24 @@ export class PlatformService {
     });
   }
 
+  /** Réémet la clé (licences de reprise sans clé connue, perte, fuite) : l'ancienne n'est plus valable. */
+  async rotateLicenseKey(admin: PlatformAdminContext, id: string) {
+    const secret = `TP-${randomBytes(18).toString('base64url')}`;
+    return this.prisma.withPlatform(async (tx) => {
+      const lic = await this.load(tx, id);
+      if (lic.status === 'revoked') throw fail('invalid_transition', 'Licence révoquée.');
+      const row = await tx.installationLicense.update({
+        where: { id },
+        data: {
+          keyHash: createHash('sha256').update(secret).digest('hex'),
+          keyHint: secret.slice(-6),
+        },
+      });
+      await this.event(tx, admin, id, lic.installationId, 'key_rotated', {});
+      return { ...this.publicLicense(row), licenseKey: secret };
+    });
+  }
+
   async activateLicense(admin: PlatformAdminContext, id: string) {
     return this.transition(admin, id, 'activate', ['draft', 'suspended'], 'active');
   }

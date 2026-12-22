@@ -42,11 +42,14 @@ class AdminLoginPage extends ConsumerStatefulWidget {
 class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _code = TextEditingController();
+  bool _needCode = false;
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
+    _code.dispose();
     _email.dispose();
     _password.dispose();
     super.dispose();
@@ -61,7 +64,11 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
     try {
       final must = await ref
           .read(adminSessionProvider.notifier)
-          .login(_email.text, _password.text);
+          .login(
+            _email.text,
+            _password.text,
+            code: _code.text.trim().isEmpty ? null : _code.text.trim(),
+          );
       if (must && mounted) {
         await showDialog<void>(
           context: context,
@@ -70,7 +77,11 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
         );
       }
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (e.code == 'mfa_required') {
+        if (mounted) setState(() => _needCode = true);
+      } else if (mounted) {
+        setState(() => _error = e.message);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -108,6 +119,18 @@ class _AdminLoginPageState extends ConsumerState<AdminLoginPage> {
                   onSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: 'Mot de passe'),
                 ),
+                if (_needCode) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  TextField(
+                    key: const Key('admin-code'),
+                    controller: _code,
+                    keyboardType: TextInputType.number,
+                    onSubmitted: (_) => _submit(),
+                    decoration: const InputDecoration(
+                      labelText: 'Code de vérification (6 chiffres)',
+                    ),
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(
@@ -188,6 +211,110 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   }
 }
 
+class _MfaDialog extends ConsumerStatefulWidget {
+  const _MfaDialog({required this.enabled});
+  final bool enabled;
+
+  @override
+  ConsumerState<_MfaDialog> createState() => _MfaDialogState();
+}
+
+class _MfaDialogState extends ConsumerState<_MfaDialog> {
+  final _code = TextEditingController();
+  final _password = TextEditingController();
+  String? _secret;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.enabled) {
+      ref
+          .read(adminSessionProvider.notifier)
+          .mfaSetup()
+          .then((r) {
+            if (mounted) setState(() => _secret = r['secret'] as String?);
+          })
+          .catchError((Object e) {
+            if (mounted) setState(() => _error = _err(e));
+          });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = ref.read(adminSessionProvider.notifier);
+    return AlertDialog(
+      title: Text(
+        widget.enabled
+            ? 'Désactiver la double authentification'
+            : 'Activer la double authentification',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.enabled) ...[
+            const Text(
+              'Saisissez cette clé dans votre application d’authentification '
+              '(Google Authenticator, Aegis…), puis le code à 6 chiffres affiché.',
+            ),
+            SelectableText(
+              _secret ?? '…',
+              key: const Key('admin-mfa-secret'),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 16),
+            ),
+          ] else
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Mot de passe'),
+            ),
+          TextField(
+            key: const Key('admin-mfa-code'),
+            controller: _code,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Code (6 chiffres)'),
+          ),
+          if (_error != null)
+            Text(_error!, style: const TextStyle(color: Color(0xFFB3261E))),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Fermer'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            final navigator = Navigator.of(context);
+            try {
+              if (widget.enabled) {
+                await notifier.mfaDisable(_code.text.trim(), _password.text);
+                notifier.setMfa(false);
+              } else {
+                await notifier.mfaEnable(_code.text.trim());
+                notifier.setMfa(true);
+              }
+              navigator.pop();
+            } catch (e) {
+              setState(() => _error = _err(e));
+            }
+          },
+          child: const Text('Confirmer'),
+        ),
+      ],
+    );
+  }
+}
+
 class AdminDashboardPage extends ConsumerWidget {
   const AdminDashboardPage({super.key});
 
@@ -201,6 +328,22 @@ class AdminDashboardPage extends ConsumerWidget {
           title: const Text('Administration centrale'),
           actions: [
             Center(child: Text(session?.fullName ?? '')),
+            IconButton(
+              key: const Key('admin-mfa'),
+              tooltip: session?.mfaEnabled == true
+                  ? 'Double authentification : active'
+                  : 'Activer la double authentification',
+              icon: Icon(
+                session?.mfaEnabled == true
+                    ? Icons.verified_user
+                    : Icons.shield_outlined,
+              ),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) =>
+                    _MfaDialog(enabled: session?.mfaEnabled == true),
+              ),
+            ),
             IconButton(
               tooltip: 'Se déconnecter',
               icon: const Icon(Icons.logout),
@@ -643,6 +786,65 @@ class _InstallationPage extends ConsumerWidget {
                               ),
                             if (l['status'] != 'revoked')
                               TextButton(
+                                key: Key('edit-${l['id']}'),
+                                onPressed: () async {
+                                  final done = await showDialog<bool>(
+                                    context: context,
+                                    builder: (_) =>
+                                        _EditLicenseDialog(license: l),
+                                  );
+                                  if (done == true) {
+                                    ref.invalidate(
+                                      adminInstallationProvider(id),
+                                    );
+                                  }
+                                },
+                                child: const Text('Limites'),
+                              ),
+                            if (l['status'] != 'revoked')
+                              TextButton(
+                                onPressed: () async {
+                                  final ok = await _confirm(
+                                    context,
+                                    'Réémettre la clé ? L’ancienne ne sera plus valable.',
+                                  );
+                                  if (!ok || !context.mounted) return;
+                                  try {
+                                    final r = await actions.rotateKey(
+                                      l['id'] as String,
+                                    );
+                                    if (!context.mounted) return;
+                                    await showDialog<void>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        title: const Text('Nouvelle clé'),
+                                        content: SelectableText(
+                                          '${r['licenseKey']}\n\nAffichée une seule fois.',
+                                        ),
+                                        actions: [
+                                          FilledButton(
+                                            onPressed: () => Navigator.pop(ctx),
+                                            child: const Text('Terminé'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    ref.invalidate(
+                                      adminInstallationProvider(id),
+                                    );
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(content: Text(_err(e))),
+                                          );
+                                    }
+                                  }
+                                },
+                                child: const Text('Réémettre la clé'),
+                              ),
+                            if (l['status'] != 'revoked')
+                              TextButton(
                                 onPressed: () async {
                                   final ok = await _confirm(
                                     context,
@@ -760,6 +962,100 @@ Future<String?> _pickExpiry(BuildContext context) async {
     lastDate: now.add(const Duration(days: 365 * 10)),
   );
   return d?.toUtc().toIso8601String();
+}
+
+class _EditLicenseDialog extends ConsumerStatefulWidget {
+  const _EditLicenseDialog({required this.license});
+  final Map<String, dynamic> license;
+
+  @override
+  ConsumerState<_EditLicenseDialog> createState() => _EditLicenseDialogState();
+}
+
+class _EditLicenseDialogState extends ConsumerState<_EditLicenseDialog> {
+  late final _grace = TextEditingController(
+    text: '${widget.license['offlineGraceHours'] ?? 72}',
+  );
+  late final _branches = TextEditingController(
+    text: '${widget.license['maxBranches'] ?? ''}',
+  );
+  late final _devices = TextEditingController(
+    text: '${widget.license['maxDevices'] ?? ''}',
+  );
+  late final _users = TextEditingController(
+    text: '${widget.license['maxUsers'] ?? ''}',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_grace, _branches, _devices, _users]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget f(TextEditingController c, String label, {Key? key}) => Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: TextField(
+        key: key,
+        controller: c,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: label),
+      ),
+    );
+    return AlertDialog(
+      title: const Text('Limites et tolérance'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            f(
+              _grace,
+              'Tolérance hors ligne (heures)',
+              key: const Key('edit-grace'),
+            ),
+            f(_branches, 'Max. succursales', key: const Key('edit-branches')),
+            f(_devices, 'Max. appareils'),
+            f(_users, 'Max. utilisateurs'),
+            const Text('Vide = illimité. Effet immédiat côté serveur.'),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: Color(0xFFB3261E))),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          key: const Key('edit-save'),
+          onPressed: () async {
+            int? n(TextEditingController c) => int.tryParse(c.text.trim());
+            final navigator = Navigator.of(context);
+            try {
+              await ref.read(adminActionsProvider).updateLicense(
+                widget.license['id'] as String,
+                {
+                  'offlineGraceHours': n(_grace) ?? 72,
+                  'maxBranches': n(_branches),
+                  'maxDevices': n(_devices),
+                  'maxUsers': n(_users),
+                },
+              );
+              navigator.pop(true);
+            } catch (e) {
+              setState(() => _error = _err(e));
+            }
+          },
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    );
+  }
 }
 
 class _NewLicenseDialog extends ConsumerStatefulWidget {

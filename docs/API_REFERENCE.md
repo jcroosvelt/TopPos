@@ -162,7 +162,9 @@ Codes : `branch_forbidden` (403) ; paramètre invalide → 400.
 ### Côté éditeur (`/admin/*`, jeton d'audience plateforme)
 | Route | Rôle |
 | --- | --- |
-| `POST /admin/auth/login`, `GET /admin/auth/me`, `POST /admin/auth/change-password` | connexion (5/min), profil, changement de mot de passe (obligatoire au 1er accès) |
+| `POST /admin/auth/login`, `GET /admin/auth/me`, `POST /admin/auth/change-password` | connexion (5/min ; champ `code` si MFA, sinon 401 `mfa_required`), profil, changement de mot de passe (obligatoire au 1er accès) |
+| `POST /admin/auth/mfa/{setup,enable,disable}` | double authentification TOTP (secret + `otpauthUri`, confirmation par code, désactivation mot de passe + code) |
+| `POST /admin/licenses/:id/rotate-key` | réémet la clé de licence (affichée une fois) |
 | `GET/POST /admin/clients`, `GET/PATCH /admin/clients/:id` | dossiers clients |
 | `GET/POST /admin/installations`, `GET /admin/installations/:id` | liste/détail (licences, modules, support, dernière validation, version) ; `POST` prépare l'installation (mot de passe temporaire du propriétaire renvoyé **une fois**) |
 | `POST /admin/installations/:id/{activate,suspend,reactivate,decommission}` | cycle de vie (`decommission` archive l'entreprise et révoque les sessions) |

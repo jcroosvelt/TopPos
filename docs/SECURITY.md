@@ -9,7 +9,7 @@
   `ValidationPipe` en mode `whitelist` + `forbidNonWhitelisted`.
 - Erreurs structurées : aucune trace ni message interne exposé ; `X-Request-Id` de corrélation
   (valeurs client filtrées contre l'injection d'en-têtes).
-- Administration centrale : tables de la plateforme en RLS forcée (`app.platform`), comptes éditeur créés par script uniquement, jeton d'audience distincte, validation de licence serveur à chaque requête, journaux éditeur en ajout seul (ADR-016).
+- Administration centrale : tables de la plateforme en RLS forcée (`app.platform`), comptes éditeur créés par script uniquement, jeton d'audience distincte, validation de licence serveur à chaque requête, journaux éditeur en ajout seul, MFA TOTP facultative pour l'éditeur, détection de recul d'horloge hors ligne (ADR-016).
 - Base : RLS forcée, FK composites, journaux immuables, rôle applicatif non privilégié.
 - Flutter : HTTPS obligatoire en release ; aucun secret embarqué.
 - **Authentification (Phase 1)** : scrypt, JWT HS256 de 15 min sans permissions, jeton de

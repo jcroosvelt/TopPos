@@ -47,9 +47,18 @@ lui attribue une licence et peut la suspendre. Aucune instance ne doit fonctionn
 10. **Dernière validation** : `last_license_check_at` mis à jour au plus toutes les 5 minutes lors d'une requête valide (information de
     suivi, jamais bloquante).
 
+## Compléments (2026-12-22, migration `20261231000000_platform_admin_mfa`)
+- **Double authentification TOTP** (RFC 6238, SHA-1, 6 chiffres, pas de 30 s, fenêtre ±1) pour l'éditeur, sans dépendance : secret chiffré
+  AES-256-GCM avec une clé dérivée de `JWT_SECRET` (**changer `JWT_SECRET` exige de réactiver la MFA**), anti-rejeu (`totp_last_step`),
+  activation confirmée par un code, désactivation par mot de passe + code. Un mauvais code compte comme un échec (verrouillage). Elle reste
+  **facultative par compte** (recommandée) : l'éditeur l'active depuis l'espace `/admin`.
+- **Recul d'horloge** : Flutter mémorise l'horloge locale à la réception de la licence ; une horloge ramenée avant cette date (marge 5 min)
+  bloque l'encaissement jusqu'à une nouvelle validation serveur.
+- **Réémission de clé** (`POST /admin/licenses/:id/rotate-key`) : pour les licences de reprise (clé inconnue), perte ou fuite.
+- Édition des limites/tolérance et réémission de clé dans l'espace Flutter.
+
 ## Limites connues
-- Pas d'interface d'édition des limites/de la tolérance dans Flutter (API `PATCH /admin/licenses/:id` disponible) ; création/activation/
-  renouvellement/suspension/révocation, modules, support et audit y sont.
-- Pas de MFA pour l'éditeur ; pas de rotation automatique du mot de passe éditeur.
+- Pas de rotation automatique du mot de passe éditeur ; MFA non obligatoire ; pas de codes de secours (réinitialisation : script/SQL par le propriétaire).
+- Le jeton éditeur Web est en mémoire de page : un XSS pendant la session l'exposerait (durée 30 min, MFA possible).
 - Une seule licence « de référence » par installation ; pas de facturation ni de paiement automatique (interdit par la spécification).
 - Les migrations 20261224 à 20261230 ne sont **pas** appliquées à Neon (aucun déploiement autorisé).

@@ -74,6 +74,29 @@ void main() {
       expect(lic(valid: false, validatedAt: now).gate(now), LicenseGate.locked);
     });
 
+    test(
+      'horloge de l’appareil reculée : bloqué jusqu’à une nouvelle validation',
+      () {
+        final l = LicenseInfo(
+          state: 'active',
+          valid: true,
+          expiresAt: now.add(const Duration(days: 200)),
+          offlineGraceHours: 48,
+          validatedAt: now,
+          receivedAt: now,
+        );
+        expect(l.gate(now.add(const Duration(hours: 1))), LicenseGate.ok);
+        expect(
+          l.gate(now.subtract(const Duration(days: 3))),
+          LicenseGate.locked,
+        );
+        expect(
+          l.gate(now.subtract(const Duration(minutes: 2))),
+          LicenseGate.ok,
+        );
+      },
+    );
+
     test('sérialisation aller-retour (cache hors ligne)', () {
       final l = LicenseInfo.fromJson({
         'state': 'active',
