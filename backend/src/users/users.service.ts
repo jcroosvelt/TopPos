@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { assertWithinOwnPermissions } from '../access/access';
 import { OWNER_ROLE_CODE } from '../access/catalog';
 import { AuditService } from '../audit/audit.service';
+import { LicenseService } from '../licensing/license.service';
 import type { AuthContext } from '../auth/auth.types';
 import { PasswordService } from '../auth/password.service';
 import { PageQuery, pageArgs } from '../common/pagination';
@@ -45,6 +46,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
   ) {}
 
   async list(auth: AuthContext, query: PageQuery) {
@@ -74,6 +76,7 @@ export class UsersService {
           auth.permissions,
         );
         await this.assertBranch(tx, auth.tenantId, dto.branchId);
+        await this.licenses.assertWithinLimit(tx, auth.tenantId, 'users');
 
         const user = await tx.user.create({
           data: {

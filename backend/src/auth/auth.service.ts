@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { APP_ENV, AppEnv } from '../config/env';
+import { LicenseService, LicenseStatus } from '../licensing/license.service';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import type { AuthContext } from './auth.types';
 import { ChangePasswordDto, DeviceInfoDto, LoginDto } from './dto/auth.dto';
@@ -47,6 +48,8 @@ export interface ProfileResponse {
   branchId: string | null;
   permissions: string[];
   mustChangePassword: boolean;
+  /** État de licence relu côté serveur ; l'application en garde une copie pour la tolérance hors ligne. */
+  license?: LicenseStatus;
 }
 
 @Injectable()
@@ -57,8 +60,13 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly sessions: SessionContextService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
     @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
+
+  async profileWithLicense(auth: AuthContext): Promise<ProfileResponse> {
+    return { ...this.profile(auth), license: await this.licenses.statusFor(auth.tenantId) };
+  }
 
   profile(auth: AuthContext): ProfileResponse {
     return {
@@ -107,6 +115,8 @@ export class AuthService {
       await this.registerFailure(user.id, tenantId, meta);
       throw invalidCredentials();
     }
+    // Identifiants valides : seulement alors on révèle l'état de la licence (pas d'énumération).
+    await this.licenses.assertActive(tenantId);
 
     // Mise à niveau transparente du coût de hachage si la politique a été renforcée.
     const upgradedHash = this.passwords.needsRehash(user.passwordHash)
@@ -230,6 +240,7 @@ export class AuthService {
         return { id: existing.id };
       }
     }
+    await this.licenses.assertWithinLimit(tx, tenantId, 'devices');
     const created = await tx.device.create({
       data: {
         tenantId,
@@ -286,7 +297,7 @@ export class AuthService {
       tokenType: 'Bearer',
       expiresIn: this.env.ACCESS_TOKEN_TTL_SECONDS,
       deviceId: context.deviceId,
-      profile: this.profile(context),
+      profile: await this.profileWithLicense(context),
     };
   }
 
@@ -357,6 +368,7 @@ export class AuthService {
     });
 
     if (!outcome) throw invalidRefresh();
+    await this.licenses.assertActive(tenantId);
     return this.buildSessionResponse(
       outcome.membership.id,
       tenantId,

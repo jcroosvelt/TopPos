@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query } fro
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
+import { RequireModule } from '../licensing/require-module';
 import { PageQuery } from '../common/pagination';
 import {
   CreatePurchaseDto,
@@ -26,12 +27,14 @@ export class PurchasesController {
   ) {}
 
   @Get('purchase-orders')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   listOrders(@CurrentAuth() auth: AuthContext, @Query() q: PurchaseOrderListQuery) {
     return this.orders.list(auth, q);
   }
 
   @Post('purchase-orders')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   createOrder(
     @CurrentAuth() auth: AuthContext,
@@ -42,24 +45,28 @@ export class PurchasesController {
   }
 
   @Get('purchase-orders/:id')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   getOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.get(auth, id);
   }
 
   @Post('purchase-orders/:id/send')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   sendOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.send(auth, id);
   }
 
   @Post('purchase-orders/:id/cancel')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   cancelOrder(@CurrentAuth() auth: AuthContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.orders.cancel(auth, id);
   }
 
   @Post('purchase-orders/:id/receive')
+  @RequireModule('purchase_orders')
   @RequirePermissions('purchases.manage')
   receiveOrder(
     @CurrentAuth() auth: AuthContext,

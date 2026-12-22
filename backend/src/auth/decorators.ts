@@ -6,6 +6,7 @@ import type { AuthContext } from './auth.types';
 export const IS_PUBLIC_KEY = 'toppos:isPublic';
 export const PERMISSIONS_KEY = 'toppos:permissions';
 export const ALLOW_PASSWORD_CHANGE_KEY = 'toppos:allowPasswordChange';
+export const ALLOW_INACTIVE_LICENSE_KEY = 'toppos:allowInactiveLicense';
 
 /** Route accessible sans authentification (par défaut TOUTE route exige un jeton). */
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
@@ -16,6 +17,9 @@ export const RequirePermissions = (...permissions: PermissionCode[]) =>
 
 /** Autorise la route même si l'utilisateur doit encore changer son mot de passe temporaire. */
 export const AllowPasswordChange = () => SetMetadata(ALLOW_PASSWORD_CHANGE_KEY, true);
+
+/** Autorise la route même si la licence est inactive (profil, déconnexion, état de licence). */
+export const AllowInactiveLicense = () => SetMetadata(ALLOW_INACTIVE_LICENSE_KEY, true);
 
 /** Injecte le contexte authentifié (établi par le garde JWT, jamais par le client). */
 export const CurrentAuth = createParamDecorator(

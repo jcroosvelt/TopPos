@@ -5,6 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
+import { LicenseService } from '../licensing/license.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
@@ -22,6 +23,7 @@ export class LoyaltyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
   ) {}
 
   // ───────────── Programme ─────────────
@@ -201,7 +203,10 @@ export class LoyaltyService {
     },
   ): Promise<{ earned: number; redeemed: number }> {
     const tenantId = auth.tenantId;
-    const program = await tx.loyaltyProgram.findFirst({ where: { tenantId } });
+    // Module hors contrat : le programme est traité comme inexistant (aucun gain, aucun paiement en points).
+    const program = (await this.licenses.moduleEnabled(tx, tenantId, 'loyalty'))
+      ? await tx.loyaltyProgram.findFirst({ where: { tenantId } })
+      : null;
     let redeemed = 0;
     if (s.loyaltyPaid.gt(0)) {
       if (!program?.enabled) {

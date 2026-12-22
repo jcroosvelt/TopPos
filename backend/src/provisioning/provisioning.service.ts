@@ -1,9 +1,10 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { SYSTEM_ROLES } from '../access/catalog';
 import { AuditService } from '../audit/audit.service';
 import { PasswordService } from '../auth/password.service';
+import { OPTIONAL_MODULE_CODES } from '../licensing/modules';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface ProvisionTenantInput {
@@ -15,12 +16,24 @@ export interface ProvisionTenantInput {
   timezone?: string;
   locale?: string;
   firstBranchName?: string;
+  /** Dossier client existant ; sinon un dossier est créé à partir de la raison sociale. */
+  clientCompanyId?: string;
+  environment?: 'development' | 'staging' | 'production';
+  /**
+   * Activation immédiate (script `provision:tenant`) : installation active + licence active de
+   * `licenseDays` jours avec tous les modules. `false` (API d'administration) : installation
+   * « planifiée », sans licence ; l'éditeur la configure et l'active ensuite.
+   */
+  activate?: boolean;
+  licenseDays?: number;
+  modules?: string[];
 }
 
 export interface ProvisionTenantResult {
   tenantId: string;
   slug: string;
   ownerUserId: string;
+  installationId: string;
   /** Mot de passe temporaire : affiché une seule fois, jamais stocké en clair. */
   temporaryPassword: string;
 }
@@ -55,7 +68,9 @@ export class ProvisioningService {
     const passwordHash = await this.passwords.hash(temporaryPassword);
 
     try {
-      const ownerUserId = await this.prisma.withTenant(tenantId, async (tx) => {
+      const { ownerUserId, installationId } = await this.prisma.withTenant(tenantId, async (tx) => {
+        // L'éditeur crée aussi le dossier client, l'installation et la licence (tables de la plateforme).
+        await tx.$executeRaw`SELECT set_config('app.platform', 'on', true)`;
         await tx.tenant.create({ data: { id: tenantId, slug, legalName: input.legalName.trim() } });
         const business = await tx.business.create({
           data: {
@@ -139,9 +154,48 @@ export class ProvisioningService {
           entityId: tenantId,
           after: { slug, baseCurrency: input.baseCurrency, ownerUserId: user.id },
         });
-        return user.id;
+        const activate = input.activate !== false;
+        const client = input.clientCompanyId
+          ? await tx.clientCompany.findUniqueOrThrow({ where: { id: input.clientCompanyId } })
+          : await tx.clientCompany.create({ data: { legalName: input.legalName.trim() } });
+        const installation = await tx.installation.create({
+          data: {
+            clientCompanyId: client.id,
+            tenantId,
+            environment: input.environment ?? 'production',
+            status: activate ? 'active' : 'planned',
+          },
+        });
+        const modules = activate ? OPTIONAL_MODULE_CODES : (input.modules ?? []);
+        if (modules.length > 0) {
+          await tx.installationModule.createMany({
+            data: modules.map((moduleCode) => ({ installationId: installation.id, moduleCode })),
+          });
+        }
+        if (activate) {
+          const secret = randomBytes(24).toString('base64url');
+          const now = new Date();
+          const license = await tx.installationLicense.create({
+            data: {
+              installationId: installation.id,
+              status: 'active',
+              keyHash: createHash('sha256').update(secret).digest('hex'),
+              keyHint: secret.slice(-6),
+              startsAt: now,
+              expiresAt: new Date(now.getTime() + (input.licenseDays ?? 365) * 86_400_000),
+            },
+          });
+          await tx.licenseEvent.create({
+            data: {
+              licenseId: license.id,
+              eventType: 'activated',
+              details: { via: 'provisioning' },
+            },
+          });
+        }
+        return { ownerUserId: user.id, installationId: installation.id };
       });
-      return { tenantId, slug, ownerUserId, temporaryPassword };
+      return { tenantId, slug, ownerUserId, installationId, temporaryPassword };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Code entreprise ou e-mail déjà utilisé.');

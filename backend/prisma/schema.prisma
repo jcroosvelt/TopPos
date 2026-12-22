@@ -454,13 +454,15 @@ model Installation {
   status             InstallationStatus      @default(planned)
   appVersion         String?                 @map("app_version") @db.VarChar(32)
   lastLicenseCheckAt DateTime?               @map("last_license_check_at") @db.Timestamptz(6)
+  suspendedReason    String?                 @map("suspended_reason") @db.VarChar(300)
   createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  clientCompany ClientCompany         @relation(fields: [clientCompanyId], references: [id], onDelete: Restrict)
-  tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  licenses      InstallationLicense[]
-  modules       InstallationModule[]
+  clientCompany  ClientCompany         @relation(fields: [clientCompanyId], references: [id], onDelete: Restrict)
+  tenant         Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  licenses       InstallationLicense[]
+  modules        InstallationModule[]
+  supportRecords SupportRecord[]
 
   @@index([clientCompanyId])
   @@map("installations")
@@ -479,6 +481,8 @@ model InstallationLicense {
   maxBranches       Int?          @map("max_branches")
   maxDevices        Int?          @map("max_devices")
   maxUsers          Int?          @map("max_users")
+  planName          String?       @map("plan_name") @db.VarChar(64)
+  keyHint           String?       @map("key_hint") @db.VarChar(8)
   createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1505,4 +1509,54 @@ model ExchangeRate {
 
   @@index([tenantId, currency, createdAt(sort: Desc)])
   @@map("exchange_rates")
+}
+
+// ───────────────────────────── Administration centrale (Phase 7) ─────────────────────────────
+
+model PlatformAdmin {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email              String    @unique @db.VarChar(254)
+  fullName           String    @map("full_name") @db.VarChar(200)
+  passwordHash       String    @map("password_hash") @db.VarChar(255)
+  status             String    @default("active") @db.VarChar(12)
+  mustChangePassword Boolean   @default(true) @map("must_change_password")
+  failedLoginCount   Int       @default(0) @map("failed_login_count")
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("platform_admins")
+}
+
+/// Journal d'audit de toutes les interventions de l'éditeur (ajout seul).
+model PlatformAuditLog {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminId        String?  @map("admin_id") @db.Uuid
+  action         String   @db.VarChar(80)
+  entityType     String   @map("entity_type") @db.VarChar(40)
+  entityId       String?  @map("entity_id") @db.Uuid
+  installationId String?  @map("installation_id") @db.Uuid
+  details        Json?
+  requestId      String?  @map("request_id") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([installationId, createdAt(sort: Desc)])
+  @@map("platform_audit_logs")
+}
+
+model SupportRecord {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  installationId String   @map("installation_id") @db.Uuid
+  kind           String   @db.VarChar(16)
+  summary        String   @db.VarChar(300)
+  details        String?  @db.Text
+  adminId        String?  @map("admin_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  installation Installation @relation(fields: [installationId], references: [id], onDelete: Restrict)
+
+  @@index([installationId, createdAt(sort: Desc)])
+  @@map("support_records")
 }

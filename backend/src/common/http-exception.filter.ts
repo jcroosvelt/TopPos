@@ -15,6 +15,7 @@ export interface ErrorBody {
     statusCode: number;
     requestId?: string;
     details?: unknown;
+    [extra: string]: unknown;
   };
 }
 
@@ -46,6 +47,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let message = 'Erreur interne du serveur';
     let details: unknown;
     let customCode: string | undefined;
+    const extras: Record<string, string | number | boolean> = {};
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
@@ -55,6 +57,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       } else if (typeof payload === 'object' && payload !== null) {
         const record = payload as Record<string, unknown>;
         if (typeof record.code === 'string') customCode = record.code;
+        // Champs scalaires utiles au client (ex. état de licence, limite atteinte) : conservés.
+        for (const [key, value] of Object.entries(record)) {
+          if (['code', 'message', 'error', 'statusCode'].includes(key)) continue;
+          if (['string', 'number', 'boolean'].includes(typeof value)) {
+            extras[key] = value as string | number | boolean;
+          }
+        }
         if (typeof record.message === 'string') {
           message = record.message;
         } else if (Array.isArray(record.message)) {
@@ -78,6 +87,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message,
         statusCode,
         requestId: request.requestId,
+        ...extras,
         ...(details !== undefined ? { details } : {}),
       },
     };

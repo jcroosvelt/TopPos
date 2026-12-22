@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { LicenseService } from '../licensing/license.service';
 import type { AuthContext } from '../auth/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBranchDto, UpdateBranchDto } from './dto/branches.dto';
@@ -19,6 +20,7 @@ export class BranchesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
   ) {}
 
   async list(auth: AuthContext) {
@@ -36,6 +38,7 @@ export class BranchesService {
           orderBy: { createdAt: 'asc' },
         });
         if (!business) throw new NotFoundException('Commerce introuvable');
+        await this.licenses.assertWithinLimit(tx, auth.tenantId, 'branches');
         const branch = await tx.branch.create({
           data: {
             tenantId: auth.tenantId,

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { RequireModule } from '../licensing/require-module';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
@@ -7,6 +8,7 @@ import { LoyaltyService } from './loyalty.service';
 
 @ApiTags('loyalty')
 @ApiBearerAuth()
+@RequireModule('loyalty')
 @Controller()
 export class LoyaltyController {
   constructor(private readonly loyalty: LoyaltyService) {}

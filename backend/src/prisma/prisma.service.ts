@@ -41,6 +41,18 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   }
 
   /**
+   * Contexte de l'éditeur (administration centrale) : lève la RLS des tables de la plateforme pour
+   * CETTE transaction seulement. À n'appeler que depuis du code déjà authentifié comme éditeur
+   * (garde `PlatformGuard`) ou depuis les vérifications internes de licence.
+   */
+  async withPlatform<T>(work: (tx: TenantTransaction) => Promise<T>): Promise<T> {
+    return this.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.platform', 'on', true)`;
+      return work(tx);
+    });
+  }
+
+  /**
    * Résout le code entreprise saisi à la connexion en identifiant de tenant (avant authentification).
    * Repose sur la politique RLS `tenant_slug_lookup` : seule la ligne du tenant ACTIF portant
    * exactement ce slug est visible, en lecture seule.

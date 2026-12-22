@@ -1,6 +1,7 @@
 import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { LicenseService } from '../licensing/license.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec, roundMoney } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
@@ -30,6 +31,7 @@ export class ExchangeRatesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
   ) {}
 
   /** Dernier taux enregistré par devise. */
@@ -123,6 +125,7 @@ export class ExchangeRatesService {
     if (currency === baseCurrency) {
       throw fail('base_currency', 'Ne précisez pas la devise pour un paiement en devise de base.');
     }
+    await this.licenses.assertModule(tx, tenantId, 'multi_currency');
     const row = await tx.exchangeRate.findFirst({
       where: { tenantId, currency },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

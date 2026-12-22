@@ -26,6 +26,8 @@ const envSchema = z.object({
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),
   /** Secret de signature des jetons d'accès (HS256). Minimum 32 caractères, jamais versionné. */
   JWT_SECRET: z.string().min(32, 'JWT_SECRET doit contenir au moins 32 caractères'),
+  /** Durée de vie du jeton de l'éditeur (pas de rafraîchissement : reconnexion). */
+  PLATFORM_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(7200).default(1800),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(20).default(5),

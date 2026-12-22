@@ -7,7 +7,8 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { ALLOW_PASSWORD_CHANGE_KEY, IS_PUBLIC_KEY } from './decorators';
+import { LicenseService } from '../licensing/license.service';
+import { ALLOW_INACTIVE_LICENSE_KEY, ALLOW_PASSWORD_CHANGE_KEY, IS_PUBLIC_KEY } from './decorators';
 import { SessionContextService } from './session-context.service';
 import { TokenService } from './token.service';
 
@@ -21,6 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly tokens: TokenService,
     private readonly sessions: SessionContextService,
+    private readonly licenses: LicenseService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -37,6 +39,11 @@ export class JwtAuthGuard implements CanActivate {
     if (!auth) throw new UnauthorizedException('Session invalide ou révoquée');
     auth.requestId = request.requestId;
     request.auth = auth;
+
+    // Licence : validée côté serveur à chaque requête (aucune confiance dans l'application).
+    if (!this.reflector.getAllAndOverride<boolean>(ALLOW_INACTIVE_LICENSE_KEY, targets)) {
+      await this.licenses.assertActive(auth.tenantId);
+    }
 
     if (
       auth.mustChangePassword &&

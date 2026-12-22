@@ -33,6 +33,7 @@ async function main(): Promise<void> {
       ownerFullName: required('owner-name'),
       timezone: arg('timezone'),
       locale: arg('locale'),
+      licenseDays: arg('license-days') ? Number(arg('license-days')) : undefined,
     });
     console.log(`Entreprise créée : ${result.slug} (${result.tenantId})`);
     console.log(`Propriétaire : ${required('owner-email')}`);

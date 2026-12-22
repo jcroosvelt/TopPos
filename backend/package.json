@@ -23,7 +23,8 @@
     "migrate:deploy": "prisma migrate deploy",
     "migrate:dev": "prisma migrate dev",
     "smoke:dist": "node scripts/smoke-dist.js",
-    "provision:tenant": "tsx scripts/provision-tenant.ts"
+    "provision:tenant": "tsx scripts/provision-tenant.ts",
+    "platform:create-admin": "tsx scripts/create-platform-admin.ts"
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",

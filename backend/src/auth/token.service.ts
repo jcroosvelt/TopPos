@@ -6,6 +6,7 @@ import type { AccessTokenClaims } from './auth.types';
 
 const ISSUER = 'toppos-api';
 const AUDIENCE = 'toppos-clients';
+const PLATFORM_AUDIENCE = 'toppos-platform';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
@@ -19,6 +20,36 @@ export class TokenService {
       issuer: ISSUER,
       audience: AUDIENCE,
     });
+  }
+
+  /** Jeton de l'éditeur : audience distincte (un jeton commerce ne passe pas ici, et inversement). */
+  signPlatform(adminId: string): string {
+    return jwt.sign({ sub: adminId, typ: 'platform' }, this.env.JWT_SECRET, {
+      algorithm: 'HS256',
+      expiresIn: this.env.PLATFORM_TOKEN_TTL_SECONDS,
+      issuer: ISSUER,
+      audience: PLATFORM_AUDIENCE,
+    });
+  }
+
+  verifyPlatform(token: string): string {
+    try {
+      const decoded = jwt.verify(token, this.env.JWT_SECRET, {
+        algorithms: ['HS256'],
+        issuer: ISSUER,
+        audience: PLATFORM_AUDIENCE,
+      }) as Record<string, unknown>;
+      if (
+        decoded.typ !== 'platform' ||
+        typeof decoded.sub !== 'string' ||
+        !UUID.test(decoded.sub)
+      ) {
+        throw new Error('revendication');
+      }
+      return decoded.sub;
+    } catch {
+      throw new UnauthorizedException('Jeton invalide ou expiré');
+    }
   }
 
   /** Vérifie signature, algorithme (HS256 uniquement), émetteur, audience, expiration et forme. */

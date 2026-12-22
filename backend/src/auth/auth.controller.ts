@@ -5,7 +5,7 @@ import type { Request } from 'express';
 import type { AuthContext } from './auth.types';
 import { authLimit } from './throttle';
 import { AuthService, RequestMeta } from './auth.service';
-import { AllowPasswordChange, CurrentAuth, Public } from './decorators';
+import { AllowInactiveLicense, AllowPasswordChange, CurrentAuth, Public } from './decorators';
 import { ChangePasswordDto, LoginDto, RefreshDto } from './dto/auth.dto';
 
 function metaOf(req: Request): RequestMeta {
@@ -41,6 +41,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(204)
+  @AllowInactiveLicense()
   @AllowPasswordChange()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Ferme la session courante' })
@@ -49,11 +50,12 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowInactiveLicense()
   @AllowPasswordChange()
   @ApiBearerAuth()
   @ApiOperation({ summary: "Profil, rôle et permissions effectives de l'utilisateur connecté" })
   me(@CurrentAuth() auth: AuthContext) {
-    return this.auth.profile(auth);
+    return this.auth.profileWithLicense(auth);
   }
 
   @Post('change-password')
