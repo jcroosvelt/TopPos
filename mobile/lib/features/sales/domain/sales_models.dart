@@ -1,3 +1,5 @@
+import '../../sectors/domain/sector_models.dart';
+import '../../sectors/domain/sector_pricing.dart';
 import 'money.dart';
 
 class PaymentMethod {
@@ -140,11 +142,16 @@ class ReceiptLine {
     required this.quantity,
     required this.unitPrice,
     required this.lineTotal,
+    this.saleUnitName,
+    this.saleUnitQuantity,
+    this.saleUnitPrice,
+    this.dimensions,
   });
 
   factory ReceiptLine.fromJson(Map<String, dynamic> j) {
     final variant = j['variantName'] as String?;
     final product = j['productName'] as String;
+    final unit = j['saleUnit'] as Map<String, dynamic>?;
     return ReceiptLine(
       id: j['id'] as String?,
       name: variant == null || variant.isEmpty
@@ -153,6 +160,10 @@ class ReceiptLine {
       quantity: j['quantity'] as String,
       unitPrice: j['unitPrice'] as String,
       lineTotal: j['lineTotal'] as String,
+      saleUnitName: unit?['name'] as String?,
+      saleUnitQuantity: unit?['quantity'] as String?,
+      saleUnitPrice: unit?['price'] as String?,
+      dimensions: j['dimensions'] as String?,
     );
   }
 
@@ -161,6 +172,23 @@ class ReceiptLine {
   final String quantity;
   final String unitPrice;
   final String lineTotal;
+
+  /// Conditionnement vendu (« Carton ») : quantité et prix du conditionnement.
+  final String? saleUnitName;
+  final String? saleUnitQuantity;
+  final String? saleUnitPrice;
+
+  /// Découpe : « 2.400 × 1.200 × 3 ».
+  final String? dimensions;
+
+  /// Détail imprimé sous le nom : ce que le client a réellement acheté.
+  String detail(String Function(String) money) {
+    if (saleUnitName != null) {
+      return '${shortQty(saleUnitQuantity!)} $saleUnitName × ${money(saleUnitPrice!)}';
+    }
+    final line = '$quantity × ${money(unitPrice)}';
+    return dimensions == null ? line : '$dimensions = $line';
+  }
 }
 
 class ReceiptPayment {
@@ -266,6 +294,9 @@ class Receipt {
 }
 
 /// Ligne du panier (côté client). Le serveur recalcule tout à l'enregistrement.
+///
+/// [quantity] est toujours en unités de base, y compris pour un conditionnement ([unit])
+/// ou une découpe ([cut]).
 class CartLine {
   const CartLine({
     required this.variantId,
@@ -277,6 +308,10 @@ class CartLine {
     this.wholesale = false,
     this.wholesalePrice,
     this.discountPercent,
+    this.unit,
+    this.cut,
+    this.autoPrice,
+    this.priceRule,
   });
 
   final String variantId;
@@ -285,28 +320,73 @@ class CartLine {
   final String taxRate;
   final String quantity;
   final bool allowDecimal;
+
+  /// Tarif de gros choisi à la main par le caissier.
   final bool wholesale;
   final String? wholesalePrice;
 
   /// Remise en pourcentage (« 10 », « 12.5 »), 2 décimales maximum ; null = aucune.
   final String? discountPercent;
+  final SaleUnit? unit;
+  final Cut? cut;
 
-  String get effectivePrice =>
-      wholesale && wholesalePrice != null ? wholesalePrice! : unitPrice;
+  /// Prix unitaire calculé sur tout le panier (palier ou client grossiste) ; null = prix courant.
+  final String? autoPrice;
 
-  CartLine withDiscount(String? percent) => CartLine(
-    variantId: variantId,
-    name: name,
-    unitPrice: unitPrice,
-    taxRate: taxRate,
-    quantity: quantity,
-    allowDecimal: allowDecimal,
-    wholesale: wholesale,
-    wholesalePrice: wholesalePrice,
-    discountPercent: percent,
-  );
+  /// Règle appliquée : `tier` ou `wholesale`.
+  final String? priceRule;
 
-  CartLine copyWith({String? quantity, bool? wholesale}) => CartLine(
+  /// Un même article peut figurer à l'unité, au carton et en découpes : autant de lignes.
+  String get key {
+    final c = cut;
+    if (unit != null) return '$variantId|u:${unit!.id}';
+    if (c != null) return '$variantId|c:${c.length}x${c.width ?? ''}';
+    return variantId;
+  }
+
+  bool get _packPriced => unit?.salePrice != null;
+
+  String get effectivePrice {
+    if (_packPriced) {
+      return unitEquivalentPrice(unit!.salePrice!, unit!.factorMilli);
+    }
+    if (wholesale && wholesalePrice != null) return wholesalePrice!;
+    return autoPrice ?? unitPrice;
+  }
+
+  int get quantityMilli => parseScaled(quantity, 3) ?? 0;
+
+  /// Ce que le caissier compte : unités, cartons ou pièces coupées (en millièmes).
+  int get countMilli {
+    if (unit != null) return quantityMilli * 1000 ~/ unit!.factorMilli;
+    if (cut != null) return cut!.pieces * 1000;
+    return quantityMilli;
+  }
+
+  /// Prix d'un conditionnement (prix propre, sinon contenu × prix unitaire).
+  String? get packPrice {
+    final u = unit;
+    if (u == null) return null;
+    if (u.salePrice != null) return u.salePrice;
+    final v = (parseScaled(effectivePrice, 4) ?? 0) * u.factorMilli;
+    final p = (v + 500) ~/ 1000;
+    return '${p ~/ 10000}.${(p % 10000).toString().padLeft(4, '0')}';
+  }
+
+  /// « 2 × Carton », « 2.400 × 1.200 × 3 » ou null pour une vente ordinaire.
+  String? get detail {
+    if (unit != null) return '${shortMilli(countMilli)} × ${unit!.name}';
+    if (cut != null) return cutLabel(cut!);
+    return null;
+  }
+
+  CartLine _with({
+    String? quantity,
+    bool? wholesale,
+    String? Function()? discountPercent,
+    Cut? cut,
+    ({String? price, String? rule})? auto,
+  }) => CartLine(
     variantId: variantId,
     name: name,
     unitPrice: unitPrice,
@@ -315,13 +395,30 @@ class CartLine {
     allowDecimal: allowDecimal,
     wholesale: wholesale ?? this.wholesale,
     wholesalePrice: wholesalePrice,
-    discountPercent: discountPercent,
+    discountPercent: discountPercent == null
+        ? this.discountPercent
+        : discountPercent(),
+    unit: unit,
+    cut: cut ?? this.cut,
+    autoPrice: auto == null ? autoPrice : auto.price,
+    priceRule: auto == null ? priceRule : auto.rule,
   );
 
-  int get grossCents => lineGrossCents(
-    parseScaled(effectivePrice, 4) ?? 0,
-    parseScaled(quantity, 3) ?? 0,
-  );
+  CartLine withDiscount(String? percent) =>
+      _with(discountPercent: () => percent);
+
+  CartLine withAutoPrice(String? price, String? rule) =>
+      _with(auto: (price: price, rule: rule));
+
+  CartLine withCut(Cut cut, String quantity) =>
+      _with(cut: cut, quantity: quantity);
+
+  CartLine copyWith({String? quantity, bool? wholesale}) =>
+      _with(quantity: quantity, wholesale: wholesale);
+
+  int get grossCents => _packPriced
+      ? lineGrossCents(parseScaled(unit!.salePrice!, 4) ?? 0, countMilli)
+      : lineGrossCents(parseScaled(effectivePrice, 4) ?? 0, quantityMilli);
 
   /// Remise = brut × % arrondi demi vers le haut (même règle que le serveur) ; la taxe porte sur le net.
   int get discountCents => discountPercent == null
@@ -333,4 +430,38 @@ class CartLine {
   int get taxCentsValue => taxCents(netCents, parseScaled(taxRate, 4) ?? 0);
 
   int get totalCents => netCents + taxCentsValue;
+}
+
+/// Applique à tout le panier les paliers et le tarif du client : 6 + 6 d'un même article valent 12.
+List<CartLine> repriceLines(
+  List<CartLine> lines,
+  SectorData sectors, {
+  required bool wholesaleCustomer,
+}) {
+  if (!sectors.has(Sector.wholesale)) {
+    return [
+      for (final l in lines)
+        l.autoPrice == null ? l : l.withAutoPrice(null, null),
+    ];
+  }
+  final totals = <String, int>{};
+  for (final l in lines) {
+    totals[l.variantId] = (totals[l.variantId] ?? 0) + l.quantityMilli;
+  }
+  return [
+    for (final l in lines)
+      if (l.wholesale)
+        l.withAutoPrice(null, null)
+      else
+        () {
+          final r = unitPriceFor(
+            basePrice: l.unitPrice,
+            wholesalePrice: l.wholesalePrice,
+            wholesaleCustomer: wholesaleCustomer,
+            tiers: sectors.tiers[l.variantId] ?? const [],
+            totalMilli: totals[l.variantId]!,
+          );
+          return l.withAutoPrice(r.rule == null ? null : r.price, r.rule);
+        }(),
+  ];
 }

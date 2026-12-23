@@ -63,6 +63,7 @@ class PurchasingRepository {
               'variantId': i.variantId,
               'quantity': i.quantity,
               'unitCost': i.unitCost,
+              if (i.lots != null) 'lots': [for (final l in i.lots!) l.toJson()],
             },
         ],
         if (paidAccountId != null && paidAmount != null)

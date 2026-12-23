@@ -16,12 +16,25 @@ bool isWide(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= kWideBreakpoint;
 
 class _NavItem {
-  const _NavItem(this.label, this.icon, this.route, [this.permission]);
+  const _NavItem(
+    this.label,
+    this.icon,
+    this.route, [
+    this.permission,
+    this.module,
+  ]);
 
   final String label;
   final IconData icon;
   final String route;
   final String? permission;
+
+  /// Extension sectorielle exigée ; null = noyau commun.
+  final String? module;
+
+  bool visibleTo(UserProfile? p) =>
+      (permission == null || (p?.can(permission!) ?? false)) &&
+      (module == null || (p?.license?.hasModule(module!) ?? false));
 }
 
 const _items = [
@@ -33,6 +46,20 @@ const _items = [
     '/cash',
     'cash.manage',
   ),
+  _NavItem(
+    'Restaurant',
+    Icons.restaurant_outlined,
+    '/restaurant',
+    'sales.create',
+    'restaurant',
+  ),
+  _NavItem(
+    'Cuisine',
+    Icons.soup_kitchen_outlined,
+    '/kitchen',
+    'kitchen.manage',
+    'restaurant',
+  ),
   _NavItem('Ventes', Icons.receipt_long_outlined, '/sales', 'sales.view'),
   _NavItem(
     'Produits',
@@ -41,6 +68,14 @@ const _items = [
     'products.view',
   ),
   _NavItem('Stock', Icons.warehouse_outlined, '/stock', 'inventory.view'),
+  _NavItem(
+    'Lots',
+    Icons.medication_outlined,
+    '/lots',
+    'inventory.view',
+    'pharmacy',
+  ),
+  _NavItem('Rayons', Icons.shelves, '/aisles', 'products.view', 'supermarket'),
   _NavItem('Clients', Icons.groups_outlined, '/customers', 'customers.view'),
   _NavItem(
     'Achats',
@@ -231,18 +266,29 @@ class _Nav extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          for (final i in _items)
-            if (i.permission == null || (profile?.can(i.permission!) ?? false))
-              _NavTile(
-                item: i,
-                selected: _selected(i),
-                onTap: () {
-                  final scaffold = Scaffold.maybeOf(context);
-                  if (scaffold?.hasDrawer ?? false) Navigator.pop(context);
-                  context.go(i.route);
-                },
+          // Le menu défile : sa longueur dépend des droits et des extensions.
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final i in _items)
+                    if (i.visibleTo(profile))
+                      _NavTile(
+                        item: i,
+                        selected: _selected(i),
+                        onTap: () {
+                          final scaffold = Scaffold.maybeOf(context);
+                          if (scaffold?.hasDrawer ?? false) {
+                            Navigator.pop(context);
+                          }
+                          context.go(i.route);
+                        },
+                      ),
+                ],
               ),
-          const Spacer(),
+            ),
+          ),
           _NavTile(
             item: const _NavItem('Déconnexion', Icons.logout, ''),
             selected: false,

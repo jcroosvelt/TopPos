@@ -193,7 +193,7 @@ class ReceiptPage extends ConsumerWidget {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(l.name),
-                            subtitle: Text('${l.quantity} × ${l.unitPrice}'),
+                            subtitle: Text(l.detail((v) => v)),
                             trailing: Text(l.lineTotal),
                           ),
                         const Divider(),

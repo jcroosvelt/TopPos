@@ -68,7 +68,7 @@ Future<Uint8List> buildReceiptPdf(Receipt r) async {
           pw.Divider(),
           for (final l in r.lines) ...[
             pw.Text(l.name, style: base),
-            row('  ${l.quantity} x ${_a(l.unitPrice)}', _a(l.lineTotal)),
+            row('  ${l.detail(_a)}', _a(l.lineTotal)),
           ],
           pw.Divider(),
           row('Sous-total', _a(r.subtotal)),

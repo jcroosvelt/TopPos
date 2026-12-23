@@ -11,6 +11,7 @@ import '../purchasing/presentation/purchase_form_page.dart';
 import '../purchasing/presentation/purchasing_providers.dart';
 import '../sales/presentation/sales_providers.dart';
 import 'operations_providers.dart';
+import '../sectors/presentation/lot_fields.dart';
 
 const _statusLabels = {
   'draft': 'Brouillon',
@@ -101,14 +102,41 @@ class PurchaseOrdersPage extends ConsumerWidget {
                                     ),
                                   if (o['status'] == 'ordered')
                                     TextButton(
-                                      onPressed: () => _run(
-                                        context,
-                                        ref,
-                                        () => repo.receiveOrder(
-                                          o['id'] as String,
-                                          newIdempotencyKey(),
-                                        ),
-                                      ),
+                                      onPressed: () async {
+                                        final tracked = [
+                                          for (final i
+                                              in (o['items'] as List? ??
+                                                      const [])
+                                                  .cast<Map<String, dynamic>>())
+                                            if (i['trackLots'] == true) i,
+                                        ];
+                                        List<Map<String, dynamic>>? lots;
+                                        if (tracked.isNotEmpty) {
+                                          lots =
+                                              await showDialog<
+                                                List<Map<String, dynamic>>
+                                              >(
+                                                context: context,
+                                                builder: (_) =>
+                                                    _ReceiveLotsDialog(
+                                                      items: tracked,
+                                                    ),
+                                              );
+                                          if (lots == null ||
+                                              !context.mounted) {
+                                            return;
+                                          }
+                                        }
+                                        await _run(
+                                          context,
+                                          ref,
+                                          () => repo.receiveOrder(
+                                            o['id'] as String,
+                                            newIdempotencyKey(),
+                                            lots: lots,
+                                          ),
+                                        );
+                                      },
                                       child: const Text('Réceptionner'),
                                     ),
                                   if (o['status'] == 'draft' ||
@@ -139,6 +167,80 @@ class PurchaseOrdersPage extends ConsumerWidget {
   }
 }
 
+/// Lots reçus pour chaque article suivi d'un bon de commande.
+class _ReceiveLotsDialog extends StatefulWidget {
+  const _ReceiveLotsDialog({required this.items});
+
+  final List<Map<String, dynamic>> items;
+
+  @override
+  State<_ReceiveLotsDialog> createState() => _ReceiveLotsDialogState();
+}
+
+class _ReceiveLotsDialogState extends State<_ReceiveLotsDialog> {
+  late final _fields = [for (final _ in widget.items) LotFieldsController()];
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final f in _fields) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    final out = <Map<String, dynamic>>[];
+    for (var i = 0; i < widget.items.length; i++) {
+      final item = widget.items[i];
+      final r = _fields[i].read(item['quantity'] as String);
+      if (r.error != null) {
+        setState(() => _error = '${item['productName']} : ${r.error}');
+        return;
+      }
+      for (final l in r.lots!) {
+        out.add({'variantId': item['variantId'], ...l.toJson()});
+      }
+    }
+    Navigator.pop(context, out);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Lots reçus'),
+    content: SizedBox(
+      width: 520,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < widget.items.length; i++) ...[
+              Text(
+                '${widget.items[i]['quantity']} × ${widget.items[i]['productName']}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              LotFields(controller: _fields[i]),
+            ],
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('Réceptionner')),
+    ],
+  );
+}
+
 class _NewOrderDialog extends ConsumerStatefulWidget {
   const _NewOrderDialog();
   @override
@@ -158,7 +260,7 @@ class _NewOrderDialogState extends ConsumerState<_NewOrderDialog> {
     if (!mounted) return;
     final l = await showDialog<PurchaseLineInput>(
       context: context,
-      builder: (_) => PurchaseLineDialog(products: products),
+      builder: (_) => PurchaseLineDialog(products: products, withLots: false),
     );
     if (l != null) {
       setState(() {

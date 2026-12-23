@@ -9,8 +9,10 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../offline/data/local_sales.dart';
 import '../../offline/presentation/sync_controller.dart';
 import '../../catalog/domain/catalog_models.dart';
+import '../../customers/domain/customer_models.dart';
+import '../../sectors/domain/sector_models.dart';
+import '../../sectors/domain/sector_pricing.dart';
 import '../data/sales_repository.dart';
-import '../domain/money.dart';
 import '../domain/sales_models.dart';
 
 final salesRepositoryProvider = Provider<SalesRepository>(
@@ -144,10 +146,13 @@ String newIdempotencyKey() {
 /// que lorsque le contenu du panier change : un nouvel essai après une réponse
 /// perdue renvoie la même clé, donc ne crée jamais de doublon.
 class CartState {
-  const CartState({this.lines = const [], this.idempotencyKey});
+  const CartState({this.lines = const [], this.idempotencyKey, this.customer});
 
   final List<CartLine> lines;
   final String? idempotencyKey;
+
+  /// Client de la vente (tarif de gros, fidélité ou crédit) ; null = client de passage.
+  final Customer? customer;
 
   int get subtotalCents => lines.fold(0, (a, l) => a + l.grossCents);
   int get discountCentsTotal => lines.fold(0, (a, l) => a + l.discountCents);
@@ -157,59 +162,136 @@ class CartState {
 }
 
 class CartNotifier extends Notifier<CartState> {
+  SectorData _sectors = SectorData.none;
+
   @override
   CartState build() => const CartState();
 
-  void add(Product product, Variant variant) {
-    final i = state.lines.indexWhere((l) => l.variantId == variant.id);
-    if (i >= 0) {
-      final cur = parseScaled(state.lines[i].quantity, 3) ?? 0;
-      setQuantity(variant.id, _fmtQty(cur + 1000));
+  /// Règles des extensions reçues à la synchronisation. La clé d'idempotence est conservée :
+  /// le contenu de la vente n'a pas changé.
+  void useSectors(SectorData data) {
+    _sectors = data;
+    if (state.isEmpty) return;
+    state = CartState(
+      lines: _reprice(state.lines, state.customer),
+      idempotencyKey: state.idempotencyKey,
+      customer: state.customer,
+    );
+  }
+
+  /// Ajoute [quantity] unités de base (une par défaut), ou un conditionnement [unit].
+  void add(
+    Product product,
+    Variant variant, {
+    String quantity = '1',
+    SaleUnit? unit,
+  }) => _addLine(
+    _line(
+      product,
+      variant,
+      quantity: unit == null ? quantity : shortMilli(unit.factorMilli),
+      unit: unit,
+    ),
+  );
+
+  /// Ajoute une découpe ; mêmes dimensions déjà au panier : les pièces s'additionnent.
+  void addCut(Product product, Variant variant, Cut cut) => _addLine(
+    _line(product, variant, quantity: formatMilli(cutMilli(cut)!), cut: cut),
+  );
+
+  CartLine _line(
+    Product product,
+    Variant variant, {
+    required String quantity,
+    SaleUnit? unit,
+    Cut? cut,
+  }) => CartLine(
+    variantId: variant.id,
+    name: variant.name == null || variant.name!.isEmpty
+        ? product.name
+        : '${product.name} — ${variant.name}',
+    unitPrice: variant.promoPrice ?? variant.salePrice,
+    taxRate: product.taxRate,
+    quantity: quantity,
+    allowDecimal: product.unit.allowDecimal,
+    wholesalePrice: variant.wholesalePrice,
+    unit: unit,
+    cut: cut,
+  );
+
+  void _addLine(CartLine added) {
+    final i = state.lines.indexWhere((l) => l.key == added.key);
+    if (i < 0) {
+      _set([...state.lines, added]);
       return;
     }
-    final name = variant.name == null || variant.name!.isEmpty
-        ? product.name
-        : '${product.name} — ${variant.name}';
+    final cur = state.lines[i];
+    final next = added.cut != null
+        ? _recut(cur, cur.cut!.pieces + added.cut!.pieces)
+        : cur.copyWith(
+            quantity: shortMilli(cur.quantityMilli + added.quantityMilli),
+          );
     _set([
-      ...state.lines,
-      CartLine(
-        variantId: variant.id,
-        name: name,
-        unitPrice: variant.promoPrice ?? variant.salePrice,
-        taxRate: product.taxRate,
-        quantity: '1',
-        allowDecimal: product.unit.allowDecimal,
-        wholesalePrice: variant.wholesalePrice,
-      ),
+      for (var k = 0; k < state.lines.length; k++)
+        k == i ? next : state.lines[k],
     ]);
   }
 
-  void setQuantity(String variantId, String quantity) => _set([
+  static CartLine _recut(CartLine l, int pieces) {
+    final cut = l.cut!.withPieces(pieces);
+    return l.withCut(cut, formatMilli(cutMilli(cut)!));
+  }
+
+  void _update(String key, CartLine Function(CartLine) f) => _set([
     for (final l in state.lines)
-      if (l.variantId == variantId) l.copyWith(quantity: quantity) else l,
+      if (l.key == key) f(l) else l,
   ]);
 
-  void toggleWholesale(String variantId) => _set([
-    for (final l in state.lines)
-      if (l.variantId == variantId) l.copyWith(wholesale: !l.wholesale) else l,
-  ]);
+  /// Quantité en unités de base d'une ligne ordinaire.
+  void setQuantity(String key, String quantity) =>
+      _update(key, (l) => l.copyWith(quantity: quantity));
+
+  /// Boutons + et − : une unité, un conditionnement ou une pièce coupée.
+  void step(String key, int delta) {
+    final l = state.lines.firstWhere((l) => l.key == key);
+    final count = l.countMilli + delta * 1000;
+    if (count <= 0) {
+      remove(key);
+    } else if (l.cut != null) {
+      _update(key, (l) => _recut(l, count ~/ 1000));
+    } else {
+      final base = l.unit == null ? count : count ~/ 1000 * l.unit!.factorMilli;
+      setQuantity(key, shortMilli(base));
+    }
+  }
+
+  void toggleWholesale(String key) =>
+      _update(key, (l) => l.copyWith(wholesale: !l.wholesale));
 
   /// Remise en pourcentage sur une ligne (null ou 0 = retirer la remise).
-  void setDiscount(String variantId, String? percent) => _set([
+  void setDiscount(String key, String? percent) =>
+      _update(key, (l) => l.withDiscount(percent));
+
+  void remove(String key) => _set([
     for (final l in state.lines)
-      if (l.variantId == variantId) l.withDiscount(percent) else l,
+      if (l.key != key) l,
   ]);
 
-  void remove(String variantId) => _set([
-    for (final l in state.lines)
-      if (l.variantId != variantId) l,
-  ]);
+  /// Client de la vente : son tarif s'applique aussitôt à tout le panier.
+  void setCustomer(Customer? customer) => state = CartState(
+    lines: _reprice(state.lines, customer),
+    customer: customer,
+  );
 
   /// Clé stable pour tous les essais d'une même vente.
   String keyForAttempt() {
     final key = state.idempotencyKey ?? newIdempotencyKey();
     if (state.idempotencyKey == null) {
-      state = CartState(lines: state.lines, idempotencyKey: key);
+      state = CartState(
+        lines: state.lines,
+        idempotencyKey: key,
+        customer: state.customer,
+      );
     }
     return key;
   }
@@ -218,33 +300,40 @@ class CartNotifier extends Notifier<CartState> {
 
   /// Met le panier courant de côté et repart sur une vente vide.
   void holdCurrent() {
-    ref.read(heldCartsProvider.notifier).hold(state.lines);
+    ref.read(heldCartsProvider.notifier).hold(state);
     state = const CartState();
   }
 
   /// Reprend un panier en attente ; le panier courant non vide est mis en attente à sa place.
   void resume(int index) {
-    final current = state.lines;
+    final current = state;
     final held = ref.read(heldCartsProvider.notifier).take(index);
-    if (current.isNotEmpty) ref.read(heldCartsProvider.notifier).hold(current);
-    state = CartState(lines: held.lines);
+    ref.read(heldCartsProvider.notifier).hold(current);
+    state = CartState(
+      lines: _reprice(held.lines, held.customer),
+      customer: held.customer,
+    );
   }
 
   // Tout changement de contenu invalide la clé : ce n'est plus la même vente.
-  void _set(List<CartLine> lines) => state = CartState(lines: lines);
+  void _set(List<CartLine> lines) => state = CartState(
+    lines: _reprice(lines, state.customer),
+    customer: state.customer,
+  );
 
-  static String _fmtQty(int milli) {
-    final whole = milli ~/ 1000;
-    final frac = (milli % 1000).toString().padLeft(3, '0');
-    return frac == '000' ? '$whole' : '$whole.$frac';
-  }
+  List<CartLine> _reprice(List<CartLine> lines, Customer? c) => repriceLines(
+    lines,
+    _sectors,
+    wholesaleCustomer: c?.priceGroup == 'wholesale',
+  );
 }
 
 /// Paniers mis en attente (en mémoire : perdus à la fermeture de l'application).
 class HeldCart {
-  const HeldCart({required this.lines, required this.heldAt});
+  const HeldCart({required this.lines, required this.heldAt, this.customer});
 
   final List<CartLine> lines;
+  final Customer? customer;
   final DateTime heldAt;
 }
 
@@ -252,9 +341,16 @@ class HeldCartsNotifier extends Notifier<List<HeldCart>> {
   @override
   List<HeldCart> build() => const [];
 
-  void hold(List<CartLine> lines) {
-    if (lines.isEmpty) return;
-    state = [...state, HeldCart(lines: lines, heldAt: DateTime.now())];
+  void hold(CartState cart) {
+    if (cart.isEmpty) return;
+    state = [
+      ...state,
+      HeldCart(
+        lines: cart.lines,
+        customer: cart.customer,
+        heldAt: DateTime.now(),
+      ),
+    ];
   }
 
   /// Retire et renvoie le panier à l'index donné.

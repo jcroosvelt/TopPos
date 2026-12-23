@@ -32,7 +32,7 @@ function badKey(): never {
 }
 
 const include = {
-  items: { orderBy: { position: 'asc' } },
+  items: { orderBy: { position: 'asc' }, include: { variant: { include: { product: true } } } },
   branch: true,
   supplier: true,
 } satisfies Prisma.PurchaseOrderInclude;
@@ -51,6 +51,8 @@ const present = (o: OrderRow) => ({
   createdAt: o.createdAt,
   items: o.items.map((i) => ({
     variantId: i.variantId,
+    productName: [i.variant.product.name, i.variant.name].filter(Boolean).join(' — '),
+    trackLots: i.variant.product.trackLots,
     quantity: qtyOut(i.quantity),
     unitCost: money(i.unitCost),
     lineTotal: money(i.lineTotal),

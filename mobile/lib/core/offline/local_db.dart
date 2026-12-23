@@ -46,6 +46,7 @@ class LocalDb {
         'business',
         'lastPullAt',
         'cashSession',
+        'sectors',
       ]) {
         await meta.record(k).delete(t);
       }

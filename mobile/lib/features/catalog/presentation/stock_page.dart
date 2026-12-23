@@ -5,6 +5,8 @@ import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../domain/catalog_models.dart';
+import '../../sectors/domain/lot_entry.dart';
+import '../../sectors/presentation/lot_fields.dart';
 import 'catalog_providers.dart';
 import 'products_page.dart';
 import 'stock_count_view.dart';
@@ -145,6 +147,7 @@ class _Balances extends ConsumerWidget {
                           branchId: branchId,
                           variantId: b.variantId,
                           title: b.productName,
+                          trackLots: b.trackLots,
                         )
                       : null,
                 );
@@ -196,6 +199,7 @@ Future<void> showMovementDialog(
   required String branchId,
   required String variantId,
   required String title,
+  bool trackLots = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -203,6 +207,7 @@ Future<void> showMovementDialog(
       branchId: branchId,
       variantId: variantId,
       title: title,
+      trackLots: trackLots,
       ref: ref,
     ),
   );
@@ -213,12 +218,14 @@ class _MovementDialog extends StatefulWidget {
     required this.branchId,
     required this.variantId,
     required this.title,
+    required this.trackLots,
     required this.ref,
   });
 
   final String branchId;
   final String variantId;
   final String title;
+  final bool trackLots;
   final WidgetRef ref;
 
   @override
@@ -228,6 +235,8 @@ class _MovementDialog extends StatefulWidget {
 class _MovementDialogState extends State<_MovementDialog> {
   final _qty = TextEditingController();
   final _reason = TextEditingController();
+  final _lots = LotFieldsController();
+  String? _lotId;
   MovementKind _kind = MovementKind.receipt;
   bool _busy = false;
   String? _error;
@@ -239,6 +248,7 @@ class _MovementDialogState extends State<_MovementDialog> {
   void dispose() {
     _qty.dispose();
     _reason.dispose();
+    _lots.dispose();
     super.dispose();
   }
 
@@ -251,6 +261,15 @@ class _MovementDialogState extends State<_MovementDialog> {
     if (_kind.needsReason && _reason.text.trim().isEmpty) {
       setState(() => _error = 'Un motif est obligatoire.');
       return;
+    }
+    List<LotEntry>? lots;
+    if (widget.trackLots && _kind.isEntry) {
+      final r = _lots.read(qty);
+      if (r.error != null) {
+        setState(() => _error = r.error);
+        return;
+      }
+      lots = r.lots;
     }
     setState(() {
       _busy = true;
@@ -266,6 +285,8 @@ class _MovementDialogState extends State<_MovementDialog> {
             quantity: qty,
             idempotencyKey: _key,
             reason: _reason.text,
+            lots: lots,
+            lotId: widget.trackLots && !_kind.isEntry ? _lotId : null,
           );
       widget.ref.invalidate(balancesProvider(widget.branchId));
       widget.ref.invalidate(alertsProvider(widget.branchId));
@@ -299,6 +320,14 @@ class _MovementDialogState extends State<_MovementDialog> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Quantité'),
             ),
+            if (widget.trackLots && _kind.isEntry) LotFields(controller: _lots),
+            if (widget.trackLots && !_kind.isEntry)
+              LotPicker(
+                branchId: widget.branchId,
+                variantId: widget.variantId,
+                value: _lotId,
+                onChanged: (v) => setState(() => _lotId = v),
+              ),
             TextField(
               controller: _reason,
               decoration: InputDecoration(

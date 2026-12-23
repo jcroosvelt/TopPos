@@ -45,11 +45,16 @@ class OperationsRepository {
   Future<void> orderAction(String id, String action) =>
       _api.send('POST', '/purchase-orders/$id/$action');
 
-  Future<void> receiveOrder(String id, String key) => _api.send(
+  /// [lots] : `{variantId, lotNumber, expiryDate, quantity}` des articles suivis par lots.
+  Future<void> receiveOrder(
+    String id,
+    String key, {
+    List<Map<String, dynamic>>? lots,
+  }) => _api.send(
     'POST',
     '/purchase-orders/$id/receive',
     headers: _k(key),
-    body: {},
+    body: {'lots': ?lots},
   );
 
   // ── Retours / annulation d'achat ──
@@ -72,7 +77,7 @@ class OperationsRepository {
     String id,
     String key,
     String reason,
-    List<({String variantId, String quantity})> items,
+    List<({String variantId, String quantity, String? lotId})> items,
     String? accountId,
   ) => _api.send(
     'POST',
@@ -83,7 +88,7 @@ class OperationsRepository {
       'refundAccountId': ?accountId,
       'items': [
         for (final i in items)
-          {'variantId': i.variantId, 'quantity': i.quantity},
+          {'variantId': i.variantId, 'quantity': i.quantity, 'lotId': ?i.lotId},
       ],
     },
   );

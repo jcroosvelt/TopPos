@@ -30,7 +30,10 @@ const isP2002 = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 const purchaseInclude = {
-  items: { orderBy: { position: 'asc' } },
+  items: {
+    orderBy: { position: 'asc' },
+    include: { variant: { select: { product: { select: { trackLots: true } } } } },
+  },
   payments: { orderBy: { createdAt: 'asc' } },
   returns: { include: { items: true }, orderBy: { createdAt: 'asc' } },
   branch: true,
@@ -121,6 +124,7 @@ export class PurchasesService {
         productName: i.productName,
         variantName: i.variantName,
         sku: i.sku,
+        trackLots: i.variant.product.trackLots,
         quantity: qtyOut(i.quantity),
         unitCost: money(i.unitCost),
         lineTotal: money(i.lineTotal),

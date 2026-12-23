@@ -20,7 +20,13 @@ import '../../offline/presentation/sync_controller.dart';
 import '../domain/money.dart';
 import '../domain/sales_models.dart';
 import '../../license/license_banner.dart';
+import '../../sectors/domain/scan_resolver.dart';
+import '../../sectors/domain/sector_models.dart';
+import '../../sectors/domain/sector_pricing.dart';
+import '../../sectors/presentation/cut_dialog.dart';
+import '../../sectors/presentation/sector_providers.dart';
 import 'barcode_scanner_dialog.dart';
+import 'payment_dialog.dart';
 import 'sales_providers.dart';
 
 class _PosQuery extends Notifier<String> {
@@ -65,22 +71,25 @@ final _posBalancesProvider = FutureProvider.autoDispose<Map<String, String>>((
   return (await dbFuture).balanceMap();
 });
 
+class _PosAisle extends Notifier<String?> {
+  @override
+  String? build() => null;
+  void set(String? v) => state = v;
+}
+
+final _posAisleProvider = NotifierProvider<_PosAisle, String?>(_PosAisle.new);
+
 final _posProductsProvider = FutureProvider.autoDispose<List<Product>>((
   ref,
 ) async {
-  ref.watch(syncControllerProvider.select((s) => s.revision));
-  final dbFuture = ref.watch(localDbProvider.future);
-  final sync = ref.read(syncControllerProvider.notifier);
+  final allFuture = ref.watch(localCatalogProvider.future);
+  final sectorsFuture = ref.watch(sectorDataProvider.future);
   final catalog = ref.watch(catalogRepositoryProvider);
   final query = ref.watch(_posQueryProvider).toLowerCase();
   final category = ref.watch(_posCategoryProvider);
-  final db = await dbFuture;
-  var rows = await db.productRows();
-  if (rows.isEmpty) {
-    await sync.syncNow();
-    rows = await db.productRows();
-  }
-  if (rows.isEmpty) {
+  final aisleId = ref.watch(_posAisleProvider);
+  final all = await allFuture;
+  if (all.isEmpty) {
     // Jamais synchronisé : API directe (lève l'erreur réseau lisible si hors ligne).
     final list = await catalog.products(query: query, categoryId: category);
     return [
@@ -88,31 +97,65 @@ final _posProductsProvider = FutureProvider.autoDispose<List<Product>>((
         if (p.isActive) p,
     ];
   }
-  final out = <Product>[];
-  for (final r in rows) {
-    if (r['isActive'] == false) continue;
-    if (category != null && r['categoryId'] != category) continue;
-    final variants = [
-      for (final v in (r['variants'] as List<dynamic>))
-        if ((v as Map<String, dynamic>)['isActive'] != false) v,
-    ];
-    if (variants.isEmpty) continue;
-    final p = Product.fromJson({...r, 'variants': variants});
-    if (query.isNotEmpty && !_matches(p, query)) continue;
-    out.add(p);
+  Set<String>? aisle;
+  for (final a in (await sectorsFuture).aisles) {
+    if (a.id == aisleId) aisle = a.productIds;
   }
-  out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return out;
+  return [
+    for (final p in all)
+      if ((category == null || p.categoryId == category) &&
+          (aisle == null || aisle.contains(p.id)) &&
+          (query.isEmpty || productMatches(p, query)))
+        p,
+  ];
 });
 
-bool _matches(Product p, String q) =>
-    p.name.toLowerCase().contains(q) ||
-    p.variants.any(
-      (v) =>
-          v.sku.toLowerCase().contains(q) ||
-          (v.name ?? '').toLowerCase().contains(q) ||
-          v.barcodes.any((b) => b.toLowerCase().contains(q)),
-    );
+/// Touche sur une tuile : article ordinaire ajouté aussitôt ; à la dimension ou en
+/// conditionnement, le caissier précise ce qu'il vend.
+Future<void> addToCart(
+  BuildContext context,
+  WidgetRef ref,
+  Product product,
+  Variant variant,
+) async {
+  final cart = ref.read(cartProvider.notifier);
+  final sectors = await ref.read(sectorDataProvider.future);
+  if (!context.mounted) return;
+  if (product.measureKind != null && sectors.has(Sector.hardware)) {
+    final cut = await askCut(context, product);
+    if (cut != null) cart.addCut(product, variant, cut);
+    return;
+  }
+  final units = sectors.units[variant.id] ?? const <SaleUnit>[];
+  if (units.isEmpty) {
+    cart.add(product, variant);
+    return;
+  }
+  // `unit: null` = à l'unité ; retour null = annulé.
+  final picked = await showDialog<({SaleUnit? unit})>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(variantLabel(product, variant)),
+      children: [
+        ListTile(
+          title: Text("À l'unité (${product.unit.code})"),
+          trailing: Text(showAmount(variant.promoPrice ?? variant.salePrice)),
+          onTap: () => Navigator.pop(ctx, (unit: null)),
+        ),
+        for (final u in units)
+          ListTile(
+            title: Text(u.name),
+            subtitle: Text('${shortQty(u.factor)} ${product.unit.code}'),
+            trailing: u.salePrice == null
+                ? null
+                : Text(showAmount(u.salePrice!)),
+            onTap: () => Navigator.pop(ctx, (unit: u)),
+          ),
+      ],
+    ),
+  );
+  if (picked != null) cart.add(product, variant, unit: picked.unit);
+}
 
 /// Écran de caisse : catalogue en grille, panier « commande en cours », encaissement.
 class PosPage extends ConsumerStatefulWidget {
@@ -124,12 +167,14 @@ class PosPage extends ConsumerStatefulWidget {
 
 class _PosPageState extends ConsumerState<PosPage> {
   final _search = TextEditingController();
+  final _focus = FocusNode();
   Timer? _debounce;
 
   @override
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -141,25 +186,101 @@ class _PosPageState extends ConsumerState<PosPage> {
     );
   }
 
-  /// Entrée / scan : un article exact est ajouté directement.
+  @override
+  void initState() {
+    super.initState();
+    // Les règles des extensions suivent chaque synchronisation. Différé : un provider ne
+    // se modifie pas pendant la construction d'un écran.
+    ref.listenManual(sectorDataProvider, (_, next) {
+      final data = next.asData?.value;
+      if (data == null) return;
+      Future.microtask(() {
+        if (mounted) ref.read(cartProvider.notifier).useSectors(data);
+      });
+    }, fireImmediately: true);
+  }
+
+  /// Ajoute l'article correspondant au code ; message à afficher, ou null si code inconnu.
+  Future<({String text, bool added})?> _addCode(String code) async {
+    final products = await ref.read(localCatalogProvider.future);
+    final sectors = await ref.read(sectorDataProvider.future);
+    if (!mounted) return null;
+    switch (resolveScan(code, products, sectors)) {
+      case ScanHit(
+        :final product,
+        :final variant,
+        :final quantity,
+        :final unit,
+      ):
+        if (product.measureKind != null && sectors.has(Sector.hardware)) {
+          await addToCart(context, ref, product, variant);
+        } else {
+          ref
+              .read(cartProvider.notifier)
+              .add(product, variant, quantity: quantity ?? '1', unit: unit);
+        }
+        final name = variantLabel(product, variant);
+        final what = quantity != null
+            ? '$name · $quantity ${product.unit.code}'
+            : unit == null
+            ? name
+            : '$name · ${unit.name}';
+        return (text: what, added: true);
+      case ScanProblem(:final message):
+        return (text: message, added: false);
+      case null:
+        return null;
+    }
+  }
+
+  void _resetSearch() {
+    _search.clear();
+    ref.read(_posQueryProvider.notifier).set('');
+  }
+
+  /// Entrée / scan : un code exact, sinon un résultat unique, est ajouté directement.
   Future<void> _submit(String v) async {
     _debounce?.cancel();
     final q = v.trim();
-    ref.read(_posQueryProvider.notifier).set(q);
     if (q.isEmpty) return;
+    // Scan rapide : le champ reste prêt pour l'article suivant.
+    if (hasSector(ref, Sector.supermarket)) _focus.requestFocus();
     try {
+      final result = await _addCode(q);
+      if (!mounted) return;
+      if (result != null) {
+        _resetSearch();
+        if (!result.added) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(result.text)));
+        }
+        return;
+      }
+      ref.read(_posQueryProvider.notifier).set(q);
       final found = await ref.read(_posProductsProvider.future);
       if (!mounted) return;
       if (found.length == 1 && found.first.variants.length == 1) {
-        ref
-            .read(cartProvider.notifier)
-            .add(found.first, found.first.variants.first);
-        _search.clear();
-        ref.read(_posQueryProvider.notifier).set('');
+        await addToCart(context, ref, found.first, found.first.variants.first);
+        if (mounted) _resetSearch();
       }
     } catch (_) {
       // l'erreur est affichée par la grille
     }
+  }
+
+  /// Caméra : un article, ou en continu avec l'extension supermarché.
+  Future<void> _scan() async {
+    if (hasSector(ref, Sector.supermarket)) {
+      await scanContinuously(
+        context,
+        (code) async => (await _addCode(code))?.text ?? 'Code inconnu : $code',
+      );
+      return;
+    }
+    final code = await scanBarcode(context);
+    if (code == null) return;
+    _search.text = code;
+    await _submit(code);
   }
 
   @override
@@ -176,6 +297,8 @@ class _PosPageState extends ConsumerState<PosPage> {
           if (s == null) return const _NoSession();
           final catalog = _Catalog(
             search: _search,
+            focus: _focus,
+            onScan: _scan,
             onChanged: _onChanged,
             onSubmit: _submit,
           );
@@ -236,11 +359,15 @@ class _NoSession extends StatelessWidget {
 class _Catalog extends ConsumerWidget {
   const _Catalog({
     required this.search,
+    required this.focus,
+    required this.onScan,
     required this.onChanged,
     required this.onSubmit,
   });
 
   final TextEditingController search;
+  final FocusNode focus;
+  final VoidCallback onScan;
   final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmit;
 
@@ -259,6 +386,7 @@ class _Catalog extends ConsumerWidget {
           ),
           child: TextField(
             controller: search,
+            focusNode: focus,
             textInputAction: TextInputAction.search,
             onChanged: onChanged,
             onSubmitted: onSubmit,
@@ -268,17 +396,13 @@ class _Catalog extends ConsumerWidget {
               suffixIcon: IconButton(
                 tooltip: 'Scanner avec la caméra',
                 icon: const Icon(Icons.qr_code_scanner),
-                onPressed: () async {
-                  final code = await scanBarcode(context);
-                  if (code == null) return;
-                  search.text = code;
-                  onSubmit(code);
-                },
+                onPressed: onScan,
               ),
             ),
           ),
         ),
         const _CategoryChips(),
+        const _AisleChips(),
         Expanded(
           child: products.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -357,6 +481,40 @@ class _CategoryChips extends ConsumerWidget {
   );
 }
 
+/// Rayons de la succursale (extension supermarché) ; absents = rien d'affiché.
+class _AisleChips extends ConsumerWidget {
+  const _AisleChips();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final aisles =
+        ref.watch(sectorDataProvider).asData?.value.aisles ?? const [];
+    if (aisles.isEmpty) return const SizedBox.shrink();
+    final selected = ref.watch(_posAisleProvider);
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        children: [
+          for (final a in aisles)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: FilterChip(
+                avatar: const Icon(Icons.shelves, size: 18),
+                label: Text('${a.code} · ${a.name}'),
+                selected: selected == a.id,
+                showCheckmark: false,
+                onSelected: (on) =>
+                    ref.read(_posAisleProvider.notifier).set(on ? a.id : null),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 const _tints = [
   (Color(0xFFE6EDF8), Color(0xFF00347C)),
   (Color(0xFFFFE9DC), Color(0xFF9A3A00)),
@@ -383,9 +541,7 @@ class _ProductTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = variant.name == null || variant.name!.isEmpty
-        ? product.name
-        : '${product.name} — ${variant.name}';
+    final name = variantLabel(product, variant);
     final (bg, fg) = _tints[product.name.hashCode.abs() % _tints.length];
     final price = variant.promoPrice ?? variant.salePrice;
     return Material(
@@ -393,7 +549,7 @@ class _ProductTile extends ConsumerWidget {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => ref.read(cartProvider.notifier).add(product, variant),
+        onTap: () => addToCart(context, ref, product, variant),
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
@@ -587,6 +743,7 @@ class CartPanel extends ConsumerWidget {
               ],
             ),
           ),
+          const _CartCustomer(),
           const Divider(height: 1),
           Expanded(
             child: cart.isEmpty
@@ -680,16 +837,60 @@ class CartPanel extends ConsumerWidget {
   Future<void> _pay(BuildContext context, WidgetRef ref) async {
     final methods = await ref.read(paymentMethodsProvider.future);
     if (!context.mounted) return;
-    final receipt = await showDialog<Receipt>(
+    final receipt = await showDialog<Object?>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => _PaymentDialog(methods: methods),
+      builder: (_) => PaymentDialog(
+        methods: methods,
+        totalOf: (ref) => ref.watch(cartProvider).totalCents,
+        initialCustomer: ref.read(cartProvider).customer,
+        onCustomer: ref.read(cartProvider.notifier).setCustomer,
+        submit: (choice) => _record(ref, methods, choice),
+      ),
     );
     if (receipt == null || !context.mounted) return;
     ref.read(cartProvider.notifier).clear();
     ref.invalidate(salesHistoryProvider);
     if (inSheet) Navigator.pop(context);
-    unawaited(context.push('/sales/${receipt.id}'));
+    unawaited(context.push('/sales/${(receipt as Receipt).id}'));
+  }
+
+  Future<Receipt> _record(
+    WidgetRef ref,
+    List<PaymentMethod> methods,
+    PaymentChoice choice,
+  ) async {
+    final cart = ref.read(cartProvider);
+    final customer = choice.customer ?? cart.customer;
+    final key = ref.read(cartProvider.notifier).keyForAttempt();
+    final profile = profileOf(ref)!;
+    final session = await ref.read(currentSessionProvider.future);
+    final receipt = await (await ref.read(localSalesProvider.future)).create(
+      opId: key,
+      identity: SyncIdentity(
+        tenantId: profile.tenantId,
+        userId: profile.userId,
+        branchId: profile.branchId ?? session?.branchId,
+      ),
+      cashierName: profile.fullName,
+      branchId: session?.branchId,
+      lines: cart.lines,
+      payments: choice.payments,
+      methodNames: {for (final m in methods) m.id: m.name},
+      customerId: customer?.id,
+      customerName: customer?.name,
+      onCredit: choice.onCredit,
+    );
+    final sync = ref.read(syncControllerProvider.notifier);
+    unawaited(sync.refreshCounts());
+    // La vente est déjà enregistrée localement : on laisse quelques secondes au
+    // réseau pour la confirmer, sans jamais bloquer le caissier au-delà.
+    try {
+      await sync.syncNow().timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      // La synchronisation continue en arrière-plan.
+    }
+    return receipt;
   }
 }
 
@@ -730,7 +931,7 @@ class _CartTile extends ConsumerWidget {
       ),
     );
     if (result == null) return;
-    notifier.setDiscount(line.variantId, result.isEmpty ? null : result);
+    notifier.setDiscount(line.key, result.isEmpty ? null : result);
   }
 
   @override
@@ -748,22 +949,27 @@ class _CartTile extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               Text(
-                '${line.effectivePrice} × ${line.quantity}'
-                '${line.wholesale ? ' (gros)' : ''}'
+                '${_priceText()}'
+                '${line.wholesale || line.priceRule == 'wholesale' ? ' (gros)' : ''}'
+                '${line.priceRule == 'tier' ? ' (prix par quantité)' : ''}'
                 '${line.discountPercent != null ? ' · remise ${line.discountPercent} %' : ''}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               Row(
                 children: [
-                  _stepBtn(Icons.remove, 'Moins', () => _step(notifier, -1000)),
+                  _stepBtn(
+                    Icons.remove,
+                    'Moins',
+                    () => notifier.step(line.key, -1),
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
-                      line.quantity,
+                      shortMilli(line.countMilli),
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  _stepBtn(Icons.add, 'Plus', () => _step(notifier, 1000)),
+                  _stepBtn(Icons.add, 'Plus', () => notifier.step(line.key, 1)),
                   if (canDiscount)
                     IconButton(
                       tooltip: 'Remise',
@@ -771,12 +977,13 @@ class _CartTile extends ConsumerWidget {
                       icon: const Icon(Icons.percent),
                       onPressed: () => _askDiscount(context, notifier),
                     ),
-                  if (line.wholesalePrice != null)
+                  if (line.wholesalePrice != null &&
+                      line.unit?.salePrice == null)
                     IconButton(
                       tooltip: 'Prix de gros',
                       isSelected: line.wholesale,
                       icon: const Icon(Icons.sell_outlined),
-                      onPressed: () => notifier.toggleWholesale(line.variantId),
+                      onPressed: () => notifier.toggleWholesale(line.key),
                     ),
                 ],
               ),
@@ -793,7 +1000,7 @@ class _CartTile extends ConsumerWidget {
             IconButton(
               tooltip: 'Retirer',
               icon: const Icon(Icons.delete_outline, color: BrandColors.error),
-              onPressed: () => notifier.remove(line.variantId),
+              onPressed: () => notifier.remove(line.key),
             ),
           ],
         ),
@@ -812,289 +1019,116 @@ class _CartTile extends ConsumerWidget {
     ),
   );
 
-  void _step(CartNotifier n, int deltaMilli) {
-    final cur = parseScaled(line.quantity, 3) ?? 0;
-    final next = cur + deltaMilli;
-    if (next <= 0) {
-      n.remove(line.variantId);
-      return;
-    }
-    final whole = next ~/ 1000;
-    final frac = (next % 1000).toString().padLeft(3, '0');
-    n.setQuantity(line.variantId, frac == '000' ? '$whole' : '$whole.$frac');
+  String _priceText() {
+    if (line.unit != null) return '${line.packPrice} × ${line.detail}';
+    final base = '${line.effectivePrice} × ${line.quantity}';
+    return line.cut == null ? base : '${line.detail} = $base';
   }
 }
 
-class _PayRow {
-  _PayRow(this.methodId, String amount)
-    : controller = TextEditingController(text: amount);
+/// Client rattaché à la vente (tarif de gros, points de fidélité). Masqué si ni l'extension
+/// grossiste ni la fidélité ne sont actives : la caisse standard reste inchangée.
+class _CartCustomer extends ConsumerWidget {
+  const _CartCustomer();
 
-  String methodId;
-  final TextEditingController controller;
-}
-
-class _PaymentDialog extends ConsumerStatefulWidget {
-  const _PaymentDialog({required this.methods});
-
-  final List<PaymentMethod> methods;
-
-  @override
-  ConsumerState<_PaymentDialog> createState() => _PaymentDialogState();
-}
-
-class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
-  late final List<_PayRow> _rows;
-  String? _error;
-  bool _busy = false;
-
-  /// Vente à crédit : le solde non encaissé devient une créance sur [_customer].
-  bool _credit = false;
-  Customer? _customer;
-
-  @override
-  void initState() {
-    super.initState();
-    final cart = ref.read(cartProvider);
-    final cash = widget.methods.where((m) => m.isCash);
-    final first = cash.isNotEmpty ? cash.first : widget.methods.first;
-    _rows = [_PayRow(first.id, formatCents(cart.totalCents))];
+  Future<void> _pick(BuildContext context, WidgetRef ref) async {
+    final picked = await showDialog<Customer>(
+      context: context,
+      builder: (_) => const _CustomerPicker(),
+    );
+    if (picked != null) ref.read(cartProvider.notifier).setCustomer(picked);
   }
 
   @override
-  void dispose() {
-    for (final r in _rows) {
-      r.controller.dispose();
-    }
-    super.dispose();
-  }
-
-  static final _amount = RegExp(r'^\d+(?:[.,]\d{1,2})?$');
-
-  /// Montant saisi en centièmes, ou null si invalide (plus de 2 décimales compris).
-  int? _cents(_PayRow r) {
-    final t = r.controller.text.trim();
-    if (!_amount.hasMatch(t)) return null;
-    return parseScaled(t, 2);
-  }
-
-  Future<void> _submit() async {
-    final cart = ref.read(cartProvider);
-    // En vente à crédit, une ligne vide vaut « rien encaissé avec ce moyen ».
-    final used = [
-      for (final r in _rows)
-        if (!(_credit && r.controller.text.trim().isEmpty)) r,
-    ];
-    final cents = [for (final r in used) _cents(r)];
-    if (cents.contains(null) || cents.any((c) => c == 0)) {
-      setState(() => _error = 'Montant invalide (2 décimales maximum).');
-      return;
-    }
-    final tendered = cents.fold<int>(0, (a, c) => a + c!);
-    if (tendered < cart.totalCents) {
-      if (!_credit) {
-        setState(() => _error = 'Le montant encaissé est insuffisant.');
-        return;
-      }
-      final c = _customer;
-      if (c == null) {
-        setState(() => _error = 'Choisissez le client à créditer.');
-        return;
-      }
-      final available = parseScaled(c.availableCredit, 2) ?? 0;
-      if (cart.totalCents - tendered > available) {
-        setState(
-          () => _error =
-              'Limite de crédit dépassée (disponible : ${showAmount(c.availableCredit)}).',
-        );
-        return;
-      }
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final key = ref.read(cartProvider.notifier).keyForAttempt();
-      final profile = profileOf(ref)!;
-      final session = await ref.read(currentSessionProvider.future);
-      final receipt = await (await ref.read(localSalesProvider.future)).create(
-        opId: key,
-        identity: SyncIdentity(
-          tenantId: profile.tenantId,
-          userId: profile.userId,
-          branchId: profile.branchId ?? session?.branchId,
-        ),
-        cashierName: profile.fullName,
-        branchId: session?.branchId,
-        lines: cart.lines,
-        payments: [
-          for (var i = 0; i < used.length; i++)
-            (methodId: used[i].methodId, amount: formatCents(cents[i]!)),
-        ],
-        methodNames: {for (final m in widget.methods) m.id: m.name},
-        customerId: _credit ? _customer?.id : null,
-        customerName: _credit ? _customer?.name : null,
-        onCredit: _credit,
-      );
-      final sync = ref.read(syncControllerProvider.notifier);
-      unawaited(sync.refreshCounts());
-      // La vente est déjà enregistrée localement : on laisse quelques secondes au
-      // réseau pour la confirmer, sans jamais bloquer le caissier au-delà.
-      try {
-        await sync.syncNow().timeout(const Duration(seconds: 5));
-      } on TimeoutException {
-        // La synchronisation continue en arrière-plan.
-      }
-      if (mounted) Navigator.pop(context, receipt);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = errorText(e);
-        });
-      }
-    }
-  }
-
-  Widget _creditSection() {
-    final customers = ref.watch(activeCustomersProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Vente à crédit'),
-          subtitle: const Text('Le reste devient une créance sur le client'),
-          value: _credit,
-          onChanged: _busy
-              ? null
-              : (v) => setState(() {
-                  _credit = v;
-                  // À crédit : on saisit ce qui est encaissé maintenant (souvent rien).
-                  _rows.first.controller.text = v
-                      ? ''
-                      : formatCents(ref.read(cartProvider).totalCents);
-                }),
-        ),
-        if (_credit)
-          customers.when(
-            loading: () => const LinearProgressIndicator(),
-            error: (e, _) => const Text(
-              'Liste des clients indisponible (hors ligne ?) : '
-              'la vente à crédit exige une connexion.',
+  Widget build(BuildContext context, WidgetRef ref) {
+    final customer = ref.watch(cartProvider.select((c) => c.customer));
+    final offered =
+        (hasSector(ref, Sector.wholesale) || hasSector(ref, 'loyalty')) &&
+        (profileOf(ref)?.can('customers.view') ?? false);
+    if (customer == null && !offered) return const SizedBox.shrink();
+    return ListTile(
+      key: const Key('cart-customer'),
+      dense: true,
+      leading: const Icon(Icons.person_outline),
+      title: Text(customer?.name ?? 'Client de passage'),
+      subtitle: customer?.priceGroup == 'wholesale'
+          ? const Text('Tarif de gros')
+          : null,
+      trailing: customer == null
+          ? const Text('Choisir')
+          : IconButton(
+              tooltip: 'Retirer le client',
+              icon: const Icon(Icons.close),
+              onPressed: () =>
+                  ref.read(cartProvider.notifier).setCustomer(null),
             ),
-            data: (list) => DropdownButtonFormField<String>(
-              initialValue: _customer?.id,
-              isExpanded: true,
-              hint: const Text('Client'),
-              items: [
-                for (final c in list)
-                  DropdownMenuItem(
-                    value: c.id,
-                    child: Text(
-                      '${c.name} · dispo ${showAmount(c.availableCredit)}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: (id) => setState(
-                () => _customer = list.firstWhere((c) => c.id == id),
-              ),
-            ),
-          ),
-      ],
+      onTap: offered ? () => _pick(context, ref) : null,
     );
   }
+}
+
+class _CustomerPicker extends ConsumerStatefulWidget {
+  const _CustomerPicker();
+
+  @override
+  ConsumerState<_CustomerPicker> createState() => _CustomerPickerState();
+}
+
+class _CustomerPickerState extends ConsumerState<_CustomerPicker> {
+  String _q = '';
 
   @override
   Widget build(BuildContext context) {
-    final cart = ref.watch(cartProvider);
-    final cents = [for (final r in _rows) _cents(r) ?? 0];
-    final tendered = cents.fold<int>(0, (a, c) => a + c);
-    final diff = tendered - cart.totalCents;
-    final canCredit = profileOf(ref)?.can('sales.credit') ?? false;
+    final customers = ref.watch(activeCustomersProvider);
     return AlertDialog(
-      title: Text('Encaisser ${formatCents(cart.totalCents)}'),
+      title: const Text('Client de la vente'),
       content: SizedBox(
         width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final r in _rows)
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: r.methodId,
-                        items: [
-                          for (final m in widget.methods)
-                            DropdownMenuItem(value: m.id, child: Text(m.name)),
-                        ],
-                        onChanged: (v) =>
-                            setState(() => r.methodId = v ?? r.methodId),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    SizedBox(
-                      width: 110,
-                      child: TextField(
-                        controller: r.controller,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(labelText: 'Montant'),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                  ],
+        height: 420,
+        child: customers.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Text(errorText(e)),
+          data: (list) {
+            final shown = [
+              for (final c in list)
+                if (c.name.toLowerCase().contains(_q) ||
+                    (c.phone ?? '').contains(_q))
+                  c,
+            ];
+            return Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    labelText: 'Nom ou téléphone',
+                  ),
+                  onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
                 ),
-              TextButton.icon(
-                onPressed: _busy || _rows.length >= 10
-                    ? null
-                    : () => setState(
-                        () => _rows.add(
-                          _PayRow(
-                            widget.methods.first.id,
-                            diff < 0 ? formatCents(-diff) : '',
-                          ),
-                        ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) => ListTile(
+                      title: Text(shown[i].name),
+                      subtitle: Text(
+                        [
+                          ?shown[i].phone,
+                          if (shown[i].priceGroup == 'wholesale')
+                            'Tarif de gros',
+                        ].join(' · '),
                       ),
-                icon: const Icon(Icons.add),
-                label: const Text('Ajouter un paiement'),
-              ),
-              if (canCredit) _creditSection(),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                diff >= 0
-                    ? 'Monnaie à rendre : ${formatCents(diff)}'
-                    : _credit
-                    ? 'À crédit : ${formatCents(-diff)}'
-                    : 'Reste à payer : ${formatCents(-diff)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.sm),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                      onTap: () => Navigator.pop(context, shown[i]),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ),
       actions: [
         TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context),
           child: const Text('Annuler'),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: Text(_busy ? 'Enregistrement…' : 'Valider la vente'),
         ),
       ],
     );

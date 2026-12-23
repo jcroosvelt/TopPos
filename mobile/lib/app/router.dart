@@ -25,6 +25,11 @@ import '../features/operations/transfers_page.dart';
 import '../features/sales/presentation/cash_page.dart';
 import '../features/sales/presentation/pos_page.dart';
 import '../features/sales/presentation/sales_history_page.dart';
+import '../features/sectors/presentation/aisles_page.dart';
+import '../features/sectors/presentation/kitchen_page.dart';
+import '../features/sectors/presentation/lots_page.dart';
+import '../features/sectors/presentation/order_page.dart';
+import '../features/sectors/presentation/restaurant_page.dart';
 import '../features/system_status/presentation/home_page.dart';
 
 abstract final class AppRoutes {
@@ -47,6 +52,10 @@ abstract final class AppRoutes {
   static const reports = '/reports';
   static const audit = '/audit';
   static const settings = '/settings';
+  static const restaurant = '/restaurant';
+  static const kitchen = '/kitchen';
+  static const lots = '/lots';
+  static const aisles = '/aisles';
 
   /// Espace de l'éditeur : aucun lien depuis l'application des commerces.
   static const admin = '/admin';
@@ -166,6 +175,27 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.settings,
         builder: (context, state) => const SettingsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.restaurant,
+        builder: (context, state) => const RestaurantPage(),
+      ),
+      GoRoute(
+        path: '/restaurant/orders/:id',
+        builder: (context, state) =>
+            OrderPage(orderId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: AppRoutes.kitchen,
+        builder: (context, state) => const KitchenPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.lots,
+        builder: (context, state) => const LotsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.aisles,
+        builder: (context, state) => const AislesPage(),
       ),
       GoRoute(
         path: AppRoutes.admin,

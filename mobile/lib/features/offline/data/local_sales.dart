@@ -5,6 +5,7 @@ import '../../../core/offline/outbox.dart';
 import '../../../core/offline/sync_service.dart';
 import '../../sales/domain/money.dart';
 import '../../sales/domain/sales_models.dart';
+import '../../sectors/domain/sector_pricing.dart';
 
 typedef PaymentInput = ({String methodId, String amount});
 
@@ -77,6 +78,8 @@ class LocalSales {
               if (l.wholesale) 'priceTier': 'wholesale',
               if (l.discountPercent != null)
                 'discountPercent': l.discountPercent,
+              if (l.unit != null) 'saleUnitId': l.unit!.id,
+              if (l.cut != null) 'cut': l.cut!.toJson(),
             },
         ],
         'payments': [
@@ -114,6 +117,13 @@ class LocalSales {
             'quantity': l.quantity,
             'unitPrice': l.effectivePrice,
             'lineTotal': formatCents(l.totalCents),
+            if (l.unit != null)
+              'saleUnit': {
+                'name': l.unit!.name,
+                'quantity': formatMilli(l.countMilli),
+                'price': l.packPrice,
+              },
+            if (l.cut != null) 'dimensions': cutLabel(l.cut!),
           },
       ],
       'payments': [

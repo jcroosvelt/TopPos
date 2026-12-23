@@ -11,6 +11,7 @@ class Customer {
     this.email,
     this.address,
     this.notes,
+    this.priceGroup = 'retail',
   });
 
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
@@ -20,6 +21,7 @@ class Customer {
     email: j['email'] as String?,
     address: j['address'] as String?,
     notes: j['notes'] as String?,
+    priceGroup: (j['priceGroup'] as String?) ?? 'retail',
     creditLimit: j['creditLimit'] as String,
     balance: j['balance'] as String,
     availableCredit: j['availableCredit'] as String,
@@ -33,6 +35,9 @@ class Customer {
   final String? email;
   final String? address;
   final String? notes;
+
+  /// `retail` ou `wholesale` (extension grossiste).
+  final String priceGroup;
   final String creditLimit;
 
   /// Solde dû par le client (négatif = avance en sa faveur).

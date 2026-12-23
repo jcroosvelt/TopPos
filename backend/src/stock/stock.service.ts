@@ -324,7 +324,11 @@ export class StockService {
       Promise.all([
         tx.inventory.findMany({
           where,
-          include: { variant: { include: { product: { select: { id: true, name: true } } } } },
+          include: {
+            variant: {
+              include: { product: { select: { id: true, name: true, trackLots: true } } },
+            },
+          },
           orderBy: [{ branchId: 'asc' }, { variantId: 'asc' }],
           ...pageArgs(query),
         }),
@@ -339,6 +343,7 @@ export class StockService {
         variantName: r.variant.name,
         productId: r.variant.product.id,
         productName: r.variant.product.name,
+        trackLots: r.variant.product.trackLots,
         quantity: qtyOut(r.quantity),
         minStock: qtyOut(r.variant.minStock),
       })),

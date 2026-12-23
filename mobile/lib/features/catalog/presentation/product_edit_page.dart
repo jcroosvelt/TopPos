@@ -5,6 +5,7 @@ import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../domain/catalog_models.dart';
 import 'catalog_providers.dart';
+import '../../sectors/presentation/product_sector_section.dart';
 import 'products_page.dart';
 
 final productProvider = FutureProvider.autoDispose.family<Product, String>(
@@ -282,7 +283,7 @@ class _ProductEditPageState extends ConsumerState<ProductEditPage> {
                 ),
               ),
             const Divider(),
-            for (final v in p.variants)
+            for (final v in p.variants) ...[
               ListTile(
                 title: Text(v.name ?? 'Variante unique'),
                 subtitle: Text(
@@ -308,6 +309,8 @@ class _ProductEditPageState extends ConsumerState<ProductEditPage> {
                       )
                     : null,
               ),
+              VariantSectorActions(product: p, variant: v),
+            ],
             if (canCreate)
               Align(
                 alignment: Alignment.centerLeft,
@@ -317,6 +320,13 @@ class _ProductEditPageState extends ConsumerState<ProductEditPage> {
                   label: const Text('Ajouter une variante'),
                 ),
               ),
+            ProductSectorSection(
+              product: p,
+              onChanged: () {
+                ref.invalidate(productProvider(widget.productId));
+                ref.invalidate(productsProvider);
+              },
+            ),
           ],
         ),
       ),

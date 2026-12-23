@@ -1,3 +1,5 @@
+import '../../sectors/domain/lot_entry.dart';
+
 class SupplierRef {
   const SupplierRef({required this.id, required this.name});
 
@@ -65,10 +67,14 @@ class PurchaseLineInput {
     required this.label,
     required this.quantity,
     required this.unitCost,
+    this.lots,
   });
 
   final String variantId;
   final String label;
   final String quantity;
   final String unitCost;
+
+  /// Lots reçus (articles suivis par lots).
+  final List<LotEntry>? lots;
 }

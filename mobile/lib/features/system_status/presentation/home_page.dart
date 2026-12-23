@@ -22,6 +22,8 @@ class HomePage extends ConsumerWidget {
     final auth = ref.watch(authControllerProvider);
     final profile = auth is Authenticated ? auth.profile : null;
 
+    bool module(String m) => profile?.license?.hasModule(m) ?? false;
+
     final tiles = <_Tile>[
       if (profile?.can('sales.create') ?? false)
         const _Tile(
@@ -57,6 +59,27 @@ class HomePage extends ConsumerWidget {
           'Soldes, alertes, mouvements',
           Icons.warehouse_outlined,
           '/stock',
+        ),
+      if (module('restaurant') && (profile?.can('sales.create') ?? false))
+        const _Tile(
+          'Restaurant',
+          'Tables, commandes et additions',
+          Icons.restaurant_outlined,
+          '/restaurant',
+        ),
+      if (module('restaurant') && (profile?.can('kitchen.manage') ?? false))
+        const _Tile(
+          'Cuisine',
+          'Bons à préparer',
+          Icons.soup_kitchen_outlined,
+          '/kitchen',
+        ),
+      if (module('pharmacy') && (profile?.can('inventory.view') ?? false))
+        const _Tile(
+          'Lots et péremption',
+          'Dates, rappels, traçabilité',
+          Icons.medication_outlined,
+          '/lots',
         ),
     ];
 

@@ -11,6 +11,8 @@ import '../../catalog/presentation/catalog_providers.dart';
 import '../../catalog/presentation/products_page.dart';
 import '../../finance/presentation/finance_providers.dart';
 import '../../sales/presentation/sales_providers.dart';
+import '../../sectors/domain/lot_entry.dart';
+import '../../sectors/presentation/lot_fields.dart';
 import '../domain/purchasing_models.dart';
 import 'purchasing_providers.dart';
 
@@ -199,7 +201,10 @@ class _PurchaseFormPageState extends ConsumerState<PurchaseFormPage> {
                 ListTile(
                   dense: true,
                   title: Text(l.label),
-                  subtitle: Text('${l.quantity} × ${l.unitCost}'),
+                  subtitle: Text(
+                    '${l.quantity} × ${l.unitCost}'
+                    '${l.lots == null ? '' : ' · lots ${l.lots!.map((x) => x.lotNumber).join(', ')}'}',
+                  ),
                   trailing: IconButton(
                     tooltip: 'Retirer',
                     icon: const Icon(Icons.delete_outline),
@@ -280,9 +285,16 @@ String formatCentsText(int cents) =>
     '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
 
 class PurchaseLineDialog extends StatefulWidget {
-  const PurchaseLineDialog({super.key, required this.products});
+  const PurchaseLineDialog({
+    super.key,
+    required this.products,
+    this.withLots = true,
+  });
 
   final List<Product> products;
+
+  /// Faux pour un bon de commande : les lots se saisissent à la réception.
+  final bool withLots;
 
   @override
   State<PurchaseLineDialog> createState() => PurchaseLineDialogState();
@@ -291,6 +303,7 @@ class PurchaseLineDialog extends StatefulWidget {
 class PurchaseLineDialogState extends State<PurchaseLineDialog> {
   final _qty = TextEditingController(text: '1');
   final _cost = TextEditingController();
+  final _lots = LotFieldsController();
   ({Product product, Variant variant})? _picked;
   String? _error;
 
@@ -298,11 +311,15 @@ class PurchaseLineDialogState extends State<PurchaseLineDialog> {
   void dispose() {
     _qty.dispose();
     _cost.dispose();
+    _lots.dispose();
     super.dispose();
   }
 
   String _label(Product p, Variant v) =>
       v.name == null || v.name!.isEmpty ? p.name : '${p.name} — ${v.name}';
+
+  bool get _needsLots =>
+      widget.withLots && (_picked?.product.trackLots ?? false);
 
   void _submit() {
     final qty = parseInput(_qty.text, maxDecimals: 3);
@@ -317,6 +334,15 @@ class PurchaseLineDialogState extends State<PurchaseLineDialog> {
       return;
     }
     final p = _picked!;
+    List<LotEntry>? lots;
+    if (_needsLots) {
+      final r = _lots.read(qty);
+      if (r.error != null) {
+        setState(() => _error = r.error);
+        return;
+      }
+      lots = r.lots;
+    }
     Navigator.pop(
       context,
       PurchaseLineInput(
@@ -324,6 +350,7 @@ class PurchaseLineDialogState extends State<PurchaseLineDialog> {
         label: _label(p.product, p.variant),
         quantity: qty,
         unitCost: cost,
+        lots: lots,
       ),
     );
   }
@@ -375,6 +402,7 @@ class PurchaseLineDialogState extends State<PurchaseLineDialog> {
                 ),
                 decoration: const InputDecoration(labelText: 'Coût unitaire'),
               ),
+              if (_needsLots) LotFields(controller: _lots),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),

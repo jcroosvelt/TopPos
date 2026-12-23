@@ -255,6 +255,7 @@ class SyncService {
           }
           await local.setMeta('business', j['business'], t);
           await local.setMeta('branch', j['branch'], t);
+          await local.setMeta('sectors', j['sectors'], t);
           await local.setMeta('branchId', j['branchId'], t);
           await local.setMeta('serverTime', j['serverTime'], t);
           await local.setMeta('cursor', j['cursor'], t);

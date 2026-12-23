@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/network/api_client.dart';
+import '../sectors/domain/sector_models.dart';
 import 'admin_api.dart';
 
 const _modules = {
@@ -11,6 +12,7 @@ const _modules = {
   'multi_currency': 'Multi-devises',
   'purchase_orders': 'Bons de commande',
   'exports': 'Exports XLSX/PDF',
+  ...Sector.labels,
 };
 
 String _err(Object e) => e is ApiException ? e.message : 'Action impossible.';

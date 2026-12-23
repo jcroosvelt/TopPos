@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../../sectors/domain/lot_entry.dart';
 import '../domain/catalog_models.dart';
 
 class CatalogRepository {
@@ -186,6 +187,8 @@ class CatalogRepository {
     required String quantity,
     required String idempotencyKey,
     String? reason,
+    List<LotEntry>? lots,
+    String? lotId,
   }) async {
     await _api.send(
       'POST',
@@ -197,6 +200,8 @@ class CatalogRepository {
         'type': kind.apiType,
         'quantity': quantity,
         'direction': ?kind.direction,
+        if (lots != null) 'lots': [for (final l in lots) l.toJson()],
+        'lotId': ?lotId,
         if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
       },
     );

@@ -6,6 +6,9 @@ import '../../core/format/amount.dart';
 import '../catalog/presentation/products_page.dart';
 import '../finance/presentation/finance_providers.dart';
 import '../sales/presentation/sales_providers.dart';
+import '../sectors/domain/sector_models.dart';
+import '../sectors/presentation/lot_fields.dart';
+import '../sectors/presentation/sector_providers.dart';
 import 'operations_providers.dart';
 
 /// Retour partiel de marchandises au fournisseur : quantités par article (≤ reste retournable),
@@ -28,6 +31,9 @@ class _PurchaseReturnDialogState extends ConsumerState<PurchaseReturnDialog> {
   final _key = newIdempotencyKey();
   final _reason = TextEditingController();
   final _qty = <String, TextEditingController>{};
+
+  /// Lot rendu par article (extension pharmacie) ; absent = règle du serveur.
+  final _lot = <String, String?>{};
   Map<String, dynamic>? _purchase;
   String? _accountId;
   String? _error;
@@ -83,7 +89,7 @@ class _PurchaseReturnDialogState extends ConsumerState<PurchaseReturnDialog> {
       '${milli ~/ 1000}${milli % 1000 == 0 ? '' : '.${(milli % 1000).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+$'), '')}'}';
 
   Future<void> _submit() async {
-    final items = <({String variantId, String quantity})>[];
+    final items = <({String variantId, String quantity, String? lotId})>[];
     for (final e in _qty.entries) {
       if (e.value.text.trim().isEmpty) continue;
       final q = parseInput(e.value.text, maxDecimals: 3);
@@ -91,7 +97,7 @@ class _PurchaseReturnDialogState extends ConsumerState<PurchaseReturnDialog> {
         setState(() => _error = 'Quantité invalide.');
         return;
       }
-      items.add((variantId: e.key, quantity: q));
+      items.add((variantId: e.key, quantity: q, lotId: _lot[e.key]));
     }
     if (items.isEmpty || _reason.text.trim().isEmpty) {
       setState(() => _error = 'Au moins une quantité et un motif.');
@@ -135,7 +141,7 @@ class _PurchaseReturnDialogState extends ConsumerState<PurchaseReturnDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final i in _purchase!['items'] as List<dynamic>)
+                    for (final i in _purchase!['items'] as List<dynamic>) ...[
                       Builder(
                         builder: (_) {
                           final m = i as Map<String, dynamic>;
@@ -160,6 +166,21 @@ class _PurchaseReturnDialogState extends ConsumerState<PurchaseReturnDialog> {
                           );
                         },
                       ),
+                      if (hasSector(ref, Sector.pharmacy) &&
+                          (i as Map<String, dynamic>)['trackLots'] == true)
+                        LotPicker(
+                          branchId:
+                              (_purchase!['branch']
+                                      as Map<String, dynamic>)['id']
+                                  as String,
+                          variantId: i['variantId'] as String,
+                          defaultLabel: 'Lots reçus par cet achat',
+                          value: _lot[i['variantId']],
+                          onChanged: (v) => setState(
+                            () => _lot[i['variantId'] as String] = v,
+                          ),
+                        ),
+                    ],
                     TextField(
                       controller: _reason,
                       decoration: const InputDecoration(labelText: 'Motif'),

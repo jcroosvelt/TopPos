@@ -280,6 +280,78 @@ class ApiClient {
         return 'Cette dépense est déjà annulée.';
       case 'duplicate_item':
         return 'Un article ne peut figurer qu’une fois par achat.';
+      case 'plu_taken':
+        return 'Ce code balance est déjà attribué.';
+      case 'aisle_code_taken':
+        return 'Ce code de rayon existe déjà.';
+      case 'decimal_unit_required':
+        return 'Choisissez d’abord une unité décimale (kg, m, m²) pour ce produit.';
+      case 'lot_required':
+        return 'Indiquez le numéro de lot et la date de péremption.';
+      case 'lots_not_tracked':
+        return 'Ce produit n’est pas suivi par lots.';
+      case 'lot_quantity_mismatch':
+        return 'La somme des lots diffère de la quantité.';
+      case 'lot_expired':
+        return 'Lot déjà périmé : réception refusée.';
+      case 'lot_expiry_mismatch':
+        return 'Ce lot existe déjà avec une autre date de péremption.';
+      case 'duplicate_lot':
+        return 'Un même lot figure deux fois.';
+      case 'invalid_expiry_date':
+        return 'Date de péremption inexistante.';
+      case 'lot_stock_unavailable':
+        return 'Lots utilisables insuffisants : le reste est périmé, bloqué ou déjà sorti.';
+      case 'lot_stock_insufficient':
+        return 'Stock du lot insuffisant.';
+      case 'stock_not_empty':
+        return 'Le suivi par lots ne se retire que sur un stock nul.';
+      case 'sale_unit_exists':
+        return 'Ce conditionnement existe déjà.';
+      case 'sale_unit_mismatch':
+        return 'La quantité ne correspond pas à un nombre entier de conditionnements.';
+      case 'measure_mismatch':
+        return 'La quantité ne correspond pas aux dimensions.';
+      case 'measure_not_configured':
+        return 'Cet article ne se vend pas à la dimension.';
+      case 'duplicate_tier':
+        return 'Deux paliers ont la même quantité.';
+      case 'tier_not_decreasing':
+        return 'Le prix doit baisser à chaque palier.';
+      case 'invalid_tier':
+        return 'Palier invalide : la quantité doit être supérieure à zéro.';
+      case 'default_variant_has_stock':
+        return 'La variante d’origine a encore du stock : videz-la d’abord.';
+      case 'variant_exists':
+        return 'Une autre variante a déjà ces caractéristiques.';
+      case 'duplicate_axis':
+        return 'Une caractéristique ne peut figurer qu’une fois.';
+      case 'too_many_variants':
+        return '200 combinaisons au maximum.';
+      case 'table_name_taken':
+        return 'Une table porte déjà ce nom.';
+      case 'table_occupied':
+        return 'Une commande est déjà ouverte à cette table.';
+      case 'table_inactive':
+        return 'Cette table est désactivée.';
+      case 'order_not_open':
+        return 'Cette commande est terminée.';
+      case 'order_partly_paid':
+        return 'Commande déjà réglée en partie : elle ne peut plus être annulée.';
+      case 'item_paid':
+        return 'Ligne déjà réglée : passez par un retour de vente.';
+      case 'item_not_payable':
+        return 'Ligne absente, annulée ou déjà réglée. Rechargez la commande.';
+      case 'exceeds_remaining':
+        return 'La quantité dépasse ce qui reste à régler.';
+      case 'nothing_to_send':
+        return 'Rien de nouveau à envoyer en cuisine.';
+      case 'nothing_to_pay':
+        return 'Rien à régler sur cette commande.';
+      case 'invalid_transition':
+        return 'Ce bon a déjà dépassé cette étape.';
+      case 'wrong_branch':
+        return 'Votre caisse est ouverte dans une autre succursale.';
       case 'version_conflict':
         return "Modifié entre-temps par quelqu'un d'autre. Rechargez puis réessayez.";
     }

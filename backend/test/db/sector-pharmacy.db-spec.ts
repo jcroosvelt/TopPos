@@ -185,6 +185,13 @@ describe('Extension pharmacie (seule active)', () => {
       })
       .set('Idempotency-Key', key())
       .expect(201);
+    // Les écrans de réception et de retour savent quels articles exigent un lot.
+    expect(buy.body.items[0].trackLots).toBe(true);
+    const bal = await h
+      .get(s.owner, `/stock/balances?branchId=${s.branchId}&pageSize=100`)
+      .expect(200);
+    const row = bal.body.items.find((b: { variantId: string }) => b.variantId === p.variantId);
+    expect(row.trackLots).toBe(true);
     // Le retour fournisseur reprend d'abord les lots reçus par CET achat, pas le plus proche.
     await h
       .post(s.owner, `/purchases/${buy.body.id}/returns`, {
@@ -194,6 +201,19 @@ describe('Extension pharmacie (seule active)', () => {
       .set('Idempotency-Key', key())
       .expect(201);
     expect(await qty(p.variantId)).toEqual({ ANCIEN: '5.000', ACHAT: '5.000' });
+
+    // Bon de commande : lots exigés à la réception seulement.
+    const po = await h
+      .post(s.owner, '/purchase-orders', { ...base, items })
+      .set('Idempotency-Key', key())
+      .expect(201);
+    expect(po.body.items[0]).toMatchObject({ trackLots: true, productName: expect.any(String) });
+    await h.post(s.owner, `/purchase-orders/${po.body.id}/send`).expect(201);
+    const receive = (body: object) =>
+      h.post(s.owner, `/purchase-orders/${po.body.id}/receive`, body).set('Idempotency-Key', key());
+    expect((await receive({}).expect(422)).body.error.code).toBe('lot_required');
+    await receive({ lots: [{ variantId: p.variantId, ...lot('BC', '8', day(300)) }] }).expect(201);
+    expect((await qty(p.variantId)).BC).toBe('8.000');
   });
 
   it('transfert et inventaire : lots conservés, excédent isolé dans un lot bloqué', async () => {

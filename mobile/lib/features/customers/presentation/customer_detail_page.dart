@@ -10,6 +10,8 @@ import '../../catalog/presentation/products_page.dart';
 import '../../finance/presentation/finance_providers.dart';
 import '../../sales/domain/sales_models.dart';
 import '../../sales/presentation/sales_providers.dart';
+import '../../sectors/domain/sector_models.dart';
+import '../../sectors/presentation/sector_providers.dart';
 import '../domain/customer_models.dart';
 import 'customers_providers.dart';
 
@@ -82,6 +84,39 @@ class CustomerDetailPage extends ConsumerWidget {
                               ),
                               orElse: () => const SizedBox.shrink(),
                             ),
+                        if (hasSector(ref, Sector.wholesale))
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Tarif de gros'),
+                            subtitle: const Text(
+                              'Prix de gros appliqué automatiquement à ses achats',
+                            ),
+                            value: c.priceGroup == 'wholesale',
+                            onChanged:
+                                (profileOf(ref)?.can('customers.manage') ??
+                                        false) &&
+                                    (profileOf(ref)
+                                            ?.can('products.edit_price') ??
+                                        false)
+                                ? (v) async {
+                                    final ok = await runAction(
+                                      context,
+                                      () => ref
+                                          .read(sectorsRepositoryProvider)
+                                          .setPriceGroup(
+                                            c.id,
+                                            v ? 'wholesale' : 'retail',
+                                          ),
+                                    );
+                                    if (!ok) return;
+                                    ref.invalidate(
+                                      customerProvider(customerId),
+                                    );
+                                    ref.invalidate(customersProvider);
+                                    ref.invalidate(activeCustomersProvider);
+                                  }
+                                : null,
+                          ),
                         if (isPositiveAmount(c.balance) &&
                             (profileOf(ref)?.can('customers.view') ?? false))
                           Padding(

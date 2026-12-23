@@ -96,6 +96,8 @@ class Product {
     this.taxRate = '0',
     this.categoryId,
     this.version = 1,
+    this.trackLots = false,
+    this.measureKind,
   });
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -106,6 +108,8 @@ class Product {
     isActive: j['isActive'] as bool,
     taxRate: (j['taxRate'] as String?) ?? '0',
     categoryId: j['categoryId'] as String?,
+    trackLots: (j['trackLots'] as bool?) ?? false,
+    measureKind: j['measureKind'] as String?,
     version: (j['version'] as num?)?.toInt() ?? 1,
     variants: [
       for (final v in j['variants'] as List<dynamic>)
@@ -122,6 +126,12 @@ class Product {
   final String taxRate;
   final String? categoryId;
   final int version;
+
+  /// Suivi par lots et péremption (extension pharmacie).
+  final bool trackLots;
+
+  /// Vente à la dimension (extension quincaillerie) : `length`, `area` ou null.
+  final String? measureKind;
 }
 
 class StockBalance {
@@ -132,6 +142,7 @@ class StockBalance {
     required this.sku,
     required this.quantity,
     required this.minStock,
+    this.trackLots = false,
   });
 
   factory StockBalance.fromJson(Map<String, dynamic> j) => StockBalance(
@@ -141,6 +152,7 @@ class StockBalance {
     sku: j['sku'] as String,
     quantity: j['quantity'] as String,
     minStock: j['minStock'] as String,
+    trackLots: (j['trackLots'] as bool?) ?? false,
   );
 
   final String variantId;
@@ -149,6 +161,7 @@ class StockBalance {
   final String sku;
   final String quantity;
   final String minStock;
+  final bool trackLots;
 }
 
 class StockAlert {
@@ -193,6 +206,9 @@ enum MovementKind {
 
   bool get needsReason =>
       this == increase || this == decrease || this == loss || this == damage;
+
+  /// Entrée de stock : les lots reçus sont à préciser pour un article suivi par lots.
+  bool get isEntry => this == initial || this == receipt || this == increase;
 
   String? get direction => switch (this) {
     increase => 'increase',
