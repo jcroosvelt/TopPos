@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 
 export interface ErrorBody {
@@ -25,10 +26,19 @@ const STATUS_CODES: Record<number, string> = {
   403: 'forbidden',
   404: 'not_found',
   409: 'conflict',
+  413: 'payload_too_large',
   422: 'unprocessable_entity',
   429: 'too_many_requests',
   503: 'service_unavailable',
 };
+
+/** Erreur de l'analyseur de corps d'Express (elle ne passe pas par `HttpException`). */
+const isPayloadTooLarge = (e: unknown): boolean =>
+  e instanceof Error && (e as Error & { type?: string }).type === 'entity.too.large';
+
+/** Prisma : transaction non démarrée ou expirée (P2028), pool épuisé (P2024), conflit d'écriture (P2034). */
+const isOverload = (e: unknown): boolean =>
+  e instanceof Prisma.PrismaClientKnownRequestError && ['P2028', 'P2024', 'P2034'].includes(e.code);
 
 /**
  * Format d'erreur unique pour toute l'API. Les erreurs inattendues ne révèlent
@@ -71,6 +81,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
           details = record.message;
         }
       }
+    } else if (isPayloadTooLarge(exception)) {
+      statusCode = HttpStatus.PAYLOAD_TOO_LARGE;
+      message = 'Requête trop volumineuse.';
+    } else if (isOverload(exception)) {
+      // Transaction annulée faute de connexion ou de temps : rien n'est enregistré, réessayer est sans risque.
+      statusCode = HttpStatus.SERVICE_UNAVAILABLE;
+      customCode = 'server_busy';
+      message = 'Serveur très sollicité. Réessayez dans quelques secondes.';
+      response.setHeader('Retry-After', '5');
+      this.logger.warn(
+        `Surcharge [${request.requestId ?? 'sans-id'}] ${request.method} ${request.path}`,
+      );
     } else {
       this.logger.error(
         `Erreur non gérée [${request.requestId ?? 'sans-id'}] ${request.method} ${request.path}`,

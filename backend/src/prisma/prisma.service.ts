@@ -22,6 +22,8 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(APP_ENV) env: AppEnv) {
     super({
       adapter: new PrismaPg({ connectionString: env.DATABASE_URL, max: env.DB_POOL_MAX }),
+      // Pic d'activité : attendre une connexion libre plutôt que d'échouer au bout de 2 s.
+      transactionOptions: { maxWait: 10_000, timeout: 20_000 },
     });
   }
 

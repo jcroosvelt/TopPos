@@ -23,6 +23,16 @@ const envSchema = z.object({
   SWAGGER_ENABLED: booleanString.default(true),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(20).default(3),
   THROTTLE_TTL_SECONDS: z.coerce.number().int().min(1).default(60),
+  /**
+   * Nombre de proxys de confiance devant l'API (0 = connexion directe). Vercel réécrit
+   * `X-Forwarded-For` : 1 par défaut là-bas. Sans cela, tous les clients auraient l'adresse du proxy.
+   */
+  TRUST_PROXY_HOPS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(5)
+    .default(() => (process.env.VERCEL ? 1 : 0)),
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),
   /** Secret de signature des jetons d'accès (HS256). Minimum 32 caractères, jamais versionné. */
   JWT_SECRET: z.string().min(32, 'JWT_SECRET doit contenir au moins 32 caractères'),

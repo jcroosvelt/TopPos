@@ -20,7 +20,7 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  @Throttle({ default: { limit: authLimit(10), ttl: 60_000 } })
+  @Throttle({ default: { limit: authLimit(30), ttl: 60_000 } })
   @ApiOperation({
     summary: 'Connexion (code entreprise + e-mail + mot de passe)',
     description:
@@ -33,7 +33,7 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(200)
-  @Throttle({ default: { limit: authLimit(30), ttl: 60_000 } })
+  @Throttle({ default: { limit: authLimit(60), ttl: 60_000 } })
   @ApiOperation({ summary: 'Renouvelle les jetons (rotation du jeton de rafraîchissement)' })
   refresh(@Body() dto: RefreshDto, @Req() req: Request) {
     return this.auth.refresh(dto.refreshToken, metaOf(req));

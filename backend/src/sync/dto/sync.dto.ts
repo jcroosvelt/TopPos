@@ -28,6 +28,8 @@ export class SyncOperationDto {
   /** Date de création sur l'appareil (UTC). */
   @IsISO8601() createdAt!: string;
   @IsOptional() @IsUUID() branchId?: string;
+  /** Employé qui a saisi la vente, si un responsable l'envoie à sa place (droit `sales.cancel`). */
+  @IsOptional() @IsUUID() originalUserId?: string;
   /** Contenu métier, validé selon le type (ex. `CreateSaleDto`). */
   @IsObject() payload!: Record<string, unknown>;
 }
@@ -45,6 +47,8 @@ export class SyncPullQuery {
   /** Curseur renvoyé par le dernier téléchargement (ISO 8601). Absent = depuis le début. */
   @IsOptional() @IsISO8601() cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit: number = 200;
+  /** Dernière opération que l'appareil sait confirmée : inconnue du serveur = données restaurées. */
+  @IsOptional() @Matches(OPERATION_ID) lastOp?: string;
   /** Succursale dont on veut les soldes (sinon celle de l'utilisateur). */
   @IsOptional() @IsUUID() branchId?: string;
 }

@@ -13,6 +13,7 @@ import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
 import { PageQuery, pageArgs } from '../common/pagination';
+import { LicenseService } from '../licensing/license.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 @ApiTags('devices')
@@ -23,6 +24,7 @@ export class DevicesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly licenses: LicenseService,
   ) {}
 
   @Get()
@@ -80,6 +82,34 @@ export class DevicesController {
         entityId: id,
         before: { status: device.status },
         after: { status: 'revoked' },
+        requestId: auth.requestId,
+      });
+    });
+  }
+
+  /** Appareil retrouvé : il peut de nouveau se connecter (les anciennes sessions restent fermées). */
+  @Post(':id/reactivate')
+  @HttpCode(204)
+  async reactivate(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const device = await tx.device.findFirst({ where: { id, tenantId: auth.tenantId } });
+      if (!device) throw new NotFoundException('Appareil introuvable');
+      if (device.status === 'active') return; // idempotent
+      await this.licenses.assertWithinLimit(tx, auth.tenantId, 'devices');
+      await tx.device.update({ where: { id }, data: { status: 'active', revokedAt: null } });
+      await this.audit.record(tx, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        deviceId: auth.deviceId,
+        branchId: device.branchId,
+        action: 'device.reactivated',
+        entityType: 'device',
+        entityId: id,
+        before: { status: device.status },
+        after: { status: 'active' },
         requestId: auth.requestId,
       });
     });

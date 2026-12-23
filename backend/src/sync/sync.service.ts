@@ -32,6 +32,9 @@ export interface OperationResult {
 /** Une vente saisie hors ligne plus ancienne que cette limite est refusée pour examen. */
 const MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 
+/** L'application attend 15 s : répondre avant, avec ce qui est fait, plutôt que d'expirer. */
+const PUSH_BUDGET_MS = 10_000;
+
 const errorInfo = (e: unknown): { status: number; code: string; message: string } => {
   if (e instanceof HttpException) {
     const body = e.getResponse();
@@ -45,6 +48,10 @@ const errorInfo = (e: unknown): { status: number; code: string; message: string 
   }
   return { status: 500, code: 'internal_error', message: 'Erreur interne.' };
 };
+
+/** Vente saisie par un autre employé, envoyée par un responsable (caissier suspendu, appareil révoqué). */
+const isTakenOver = (auth: AuthContext, op: SyncOperationDto): boolean =>
+  op.originalUserId !== undefined && op.originalUserId !== auth.userId;
 
 @Injectable()
 export class SyncService {
@@ -67,7 +74,15 @@ export class SyncService {
     }
     const results: OperationResult[] = [];
     // Dans l'ordre d'arrivée : chaque opération est sa propre transaction (erreurs partielles isolées).
-    for (const op of dto.operations) results.push(await this.processOne(auth, op));
+    // Au-delà du budget de temps, le reste est rendu à l'appareil, qui le renverra au cycle suivant.
+    const deadline = Date.now() + PUSH_BUDGET_MS;
+    for (const op of dto.operations) {
+      results.push(
+        Date.now() < deadline
+          ? await this.processOne(auth, op)
+          : { id: op.id, status: 'retry', code: 'time_budget', message: 'À renvoyer.' },
+      );
+    }
     return { results, serverTime: new Date().toISOString() };
   }
 
@@ -76,11 +91,22 @@ export class SyncService {
     const existing = await this.prisma.withTenant(tenantId, (tx) =>
       tx.syncOperation.findFirst({ where: { tenantId, idempotencyKey: op.id } }),
     );
-    if (existing && existing.deviceId !== auth.deviceId) {
+    const takenOver = isTakenOver(auth, op);
+    if (takenOver && !auth.permissions.has('sales.cancel')) {
+      return this.refuse(op.id, 'permission_denied', 'Reprise réservée à un responsable.');
+    }
+    if (existing && existing.deviceId !== auth.deviceId && !takenOver) {
       return this.refuse(op.id, 'operation_owned_by_other_device', 'Identifiant déjà utilisé.');
     }
     if (existing?.status === 'synced' && existing.result) {
       return { ...(existing.result as object), id: op.id, status: 'synced', replayed: true };
+    }
+
+    if (takenOver) {
+      const author = await this.prisma.withTenant(tenantId, (tx) =>
+        tx.user.findFirst({ where: { tenantId, id: op.originalUserId }, select: { id: true } }),
+      );
+      if (!author) return this.refuse(op.id, 'unknown_author', 'Employé d’origine inconnu.');
     }
 
     const payload = plainToInstance(CreateSaleDto, op.payload);
@@ -146,33 +172,44 @@ export class SyncService {
         outcome === 'synced' ? null : `${detail.code ?? ''}: ${detail.message ?? ''}`.slice(0, 500),
       result: result as unknown as Prisma.InputJsonValue,
       processedAt: outcome === 'retry' ? null : new Date(),
+      ...(isTakenOver(auth, op) ? { originalUserId: op.originalUserId } : {}),
     };
-    await this.prisma.withTenant(auth.tenantId, async (tx) => {
-      const found = await tx.syncOperation.findFirst({
-        where: { tenantId: auth.tenantId, idempotencyKey: op.id },
+    const write = () =>
+      this.prisma.withTenant(auth.tenantId, async (tx) => {
+        const found = await tx.syncOperation.findFirst({
+          where: { tenantId: auth.tenantId, idempotencyKey: op.id },
+        });
+        // Le même lot envoyé deux fois en parallèle : un résultat « synced » n'est jamais dégradé.
+        if (found?.status === 'synced' && outcome !== 'synced') return;
+        if (found) {
+          await tx.syncOperation.update({
+            where: { id: found.id },
+            data: { ...data, deviceId: auth.deviceId!, attempts: { increment: 1 } },
+          });
+        } else {
+          await tx.syncOperation.create({
+            data: {
+              tenantId: auth.tenantId,
+              branchId: null,
+              deviceId: auth.deviceId!,
+              idempotencyKey: op.id,
+              operationType: op.type,
+              schemaVersion: op.schemaVersion,
+              payload: op.payload as Prisma.InputJsonValue,
+              clientCreatedAt: new Date(op.createdAt),
+              attempts: 1,
+              ...data,
+            },
+          });
+        }
       });
-      if (found) {
-        await tx.syncOperation.update({
-          where: { id: found.id },
-          data: { ...data, attempts: { increment: 1 } },
-        });
-      } else {
-        await tx.syncOperation.create({
-          data: {
-            tenantId: auth.tenantId,
-            branchId: null,
-            deviceId: auth.deviceId!,
-            idempotencyKey: op.id,
-            operationType: op.type,
-            schemaVersion: op.schemaVersion,
-            payload: op.payload as Prisma.InputJsonValue,
-            clientCreatedAt: new Date(op.createdAt),
-            attempts: 1,
-            ...data,
-          },
-        });
-      }
-    });
+    try {
+      await write();
+    } catch (e) {
+      // Course entre deux envois du même lot : l'autre vient de créer la ligne, on la met à jour.
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+      await write();
+    }
     return result;
   }
 
@@ -209,6 +246,12 @@ export class SyncService {
     }
     const since = q.cursor ? new Date(q.cursor) : new Date(0);
     return this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const state = await tx.systemState.findUniqueOrThrow({ where: { id: 1 } });
+      const known =
+        !q.lastOp ||
+        (await tx.syncOperation.count({
+          where: { tenantId: auth.tenantId, idempotencyKey: q.lastOp, status: 'synced' },
+        })) > 0;
       const branchId = requested ?? (await this.workingBranch(tx, auth));
       const rows = await tx.product.findMany({
         where: { tenantId: auth.tenantId, updatedAt: { gte: since } },
@@ -275,6 +318,8 @@ export class SyncService {
         sectors: await this.sectors.posData(tx, auth.tenantId, branchId),
         branchId,
         cursor: cursor.toISOString(),
+        dataEpoch: state.dataEpoch,
+        lostOperations: !known,
         hasMore,
         serverTime: new Date().toISOString(),
       };

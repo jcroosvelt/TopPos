@@ -286,6 +286,8 @@ model User {
   userPermissions UserPermission[]
   refreshSessions RefreshSession[]
 
+  enteredOperations SyncOperation[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, email])
   @@map("users")
@@ -438,10 +440,13 @@ model SyncOperation {
   clientCreatedAt DateTime            @map("client_created_at") @db.Timestamptz(6)
   receivedAt      DateTime            @default(now()) @map("received_at") @db.Timestamptz(6)
   processedAt     DateTime?           @map("processed_at") @db.Timestamptz(6)
+  /// Employé qui a saisi l'opération, quand un responsable l'a envoyée à sa place.
+  originalUserId  String?             @map("original_user_id") @db.Uuid
 
-  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  branch Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  device Device  @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict)
+  tenant       Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch       Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  device       Device  @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Restrict)
+  originalUser User?   @relation(fields: [tenantId, originalUserId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status])
@@ -1926,4 +1931,13 @@ model PriceTier {
 
   @@unique([tenantId, variantId, minQuantity])
   @@map("price_tiers")
+}
+
+/// Ligne unique : `data_epoch` change après la restauration d'une sauvegarde (scripts/after-restore.sql).
+model SystemState {
+  id         Int       @id @default(1) @db.SmallInt
+  dataEpoch  String    @default(dbgenerated("gen_random_uuid()")) @map("data_epoch") @db.Uuid
+  restoredAt DateTime? @map("restored_at") @db.Timestamptz(6)
+
+  @@map("system_state")
 }
