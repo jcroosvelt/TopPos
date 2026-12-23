@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
 import { pageArgs, PageQuery } from '../common/pagination';
+import { LINES_OF_SALE } from '../common/sql';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
@@ -440,7 +441,7 @@ export class FinanceService {
 
       const grossNet = await one(tx.$queryRaw<Row[]>`
         SELECT COALESCE(SUM(l.net_amount), 0) AS v
-        FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
+        FROM sales s ${LINES_OF_SALE}
         WHERE s.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
           AND s.occurred_at >= ${from} AND s.occurred_at < ${to}
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
@@ -454,7 +455,7 @@ export class FinanceService {
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
       const cogsSold = await one(tx.$queryRaw<Row[]>`
         SELECT COALESCE(SUM(l.cost_price * l.quantity), 0) AS v
-        FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
+        FROM sales s ${LINES_OF_SALE}
         WHERE s.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
           AND s.occurred_at >= ${from} AND s.occurred_at < ${to}
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);

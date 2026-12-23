@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "jest --selectProjects unit e2e",
-    "test:db": "jest --selectProjects db --runInBand",
+    "test:db": "jest --selectProjects db --maxWorkers=3",
     "test:all": "jest --runInBand",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",

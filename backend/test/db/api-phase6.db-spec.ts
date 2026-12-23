@@ -372,6 +372,8 @@ describe('API Phase 6 — rapports, tableau de bord, exports, alertes (PostgreSQ
         [sess.body.id],
       )
     )[0]!.cashier_user_id;
+    // Pire cas : statistiques du planificateur prises AVANT l'import massif.
+    await h.sql('ANALYZE sales, sale_lines, sale_payments');
     await h.sql(
       `WITH ins AS (
          INSERT INTO sales (tenant_id, branch_id, session_id, cashier_user_id, number, status, currency,
@@ -386,10 +388,20 @@ describe('API Phase 6 — rapports, tableau de bord, exports, alertes (PostgreSQ
        SELECT $1, id, $5, 'Eau', '', 'EAU', false, 1, 10, 4, 0, 0, 10, 0, 10 FROM ins`,
       [vt.tenantId, vBranch, sess.body.id, cashier, variant],
     );
+    await h.sql(
+      `INSERT INTO sale_payments (tenant_id, sale_id, method_id, method_code, method_kind, amount)
+       SELECT s.tenant_id, s.id, m.id, m.code, m.kind, 10 FROM sales s
+       JOIN payment_methods m ON m.tenant_id = s.tenant_id AND m.code = 'cash' WHERE s.tenant_id = $1`,
+      [vt.tenantId],
+    );
     const q = `from=2000-01-01&to=${to}`;
     const t0 = Date.now();
     const days = await rep(`/reports/sales?groupBy=day&${q}`, vOwner);
     const byProduct = await rep(`/reports/sales?groupBy=product&${q}`, vOwner);
+    const byCategory = await rep(`/reports/sales?groupBy=category&${q}`, vOwner);
+    expect(byCategory.totals.netExTax).toBe(days.totals.netExTax);
+    await rep(`/reports/sales?groupBy=payment&${q}`, vOwner);
+    await h.get(vOwner, `/finance/summary?${q}`).expect(200);
     const dash = (await h.get(vOwner, '/reports/dashboard').expect(200)).body;
     const ms = Date.now() - t0;
     expect(days.totals.count).toBe(20000);

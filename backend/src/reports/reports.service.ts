@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
+import { LINES_OF_SALE, PAYMENTS_OF_SALE } from '../common/sql';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money } from '../sales/money';
 import {
@@ -219,14 +220,16 @@ export class ReportsService {
       }
 
       if (group === 'product' || group === 'category') {
-        const key =
-          group === 'product'
-            ? Prisma.sql`l.variant_id::text`
-            : Prisma.sql`COALESCE(p.category_id::text, '')`;
-        const label =
-          group === 'product'
-            ? Prisma.sql`MAX(l.product_name || CASE WHEN l.variant_name = '' THEN '' ELSE ' — ' || l.variant_name END)`
-            : Prisma.sql`COALESCE(MAX(c.name), 'Sans catégorie')`;
+        // Agrégat par article d'abord : le catalogue n'est lu qu'une fois par article vendu.
+        const sold = Prisma.sql`
+          SELECT l.variant_id,
+                 MAX(l.product_name || CASE WHEN l.variant_name = '' THEN '' ELSE ' — ' || l.variant_name END) AS label,
+                 MAX(l.sku) AS sku,
+                 SUM(l.quantity) AS qty, SUM(l.net_amount) AS net, SUM(l.tax_amount) AS tax,
+                 SUM(l.line_total) AS total, SUM(l.cost_price * l.quantity) AS cost
+          FROM sales s ${LINES_OF_SALE}
+          WHERE ${base}
+          GROUP BY 1`;
         const rows = await tx.$queryRaw<
           Array<{
             k: string;
@@ -238,19 +241,25 @@ export class ReportsService {
             total: Dec;
             cost: Dec;
           }>
-        >(Prisma.sql`
-          SELECT ${key} AS k, ${label} AS label,
-                 ${group === 'product' ? Prisma.sql`MAX(l.sku)` : Prisma.sql`NULL::text`} AS sku,
-                 SUM(l.quantity) AS qty, SUM(l.net_amount) AS net, SUM(l.tax_amount) AS tax,
-                 SUM(l.line_total) AS total, SUM(l.cost_price * l.quantity) AS cost
-          FROM sale_lines l
-          JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
-          JOIN product_variants v ON v.tenant_id = l.tenant_id AND v.id = l.variant_id
-          JOIN products p ON p.tenant_id = v.tenant_id AND p.id = v.product_id
-          LEFT JOIN categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
-          WHERE ${base}
-          GROUP BY 1
-          ORDER BY SUM(l.net_amount) DESC, 2 ASC`);
+        >(
+          group === 'product'
+            ? Prisma.sql`
+          WITH sold AS MATERIALIZED (${sold})
+          SELECT variant_id::text AS k, label, sku, qty, net, tax, total, cost
+          FROM sold ORDER BY net DESC, label ASC`
+            : Prisma.sql`
+          WITH sold AS MATERIALIZED (${sold})
+          SELECT COALESCE(c.id::text, '') AS k, COALESCE(MAX(c.name), 'Sans catégorie') AS label,
+                 NULL::text AS sku, SUM(qty) AS qty, SUM(net) AS net, SUM(tax) AS tax,
+                 SUM(total) AS total, SUM(cost) AS cost
+          FROM sold
+          LEFT JOIN LATERAL (
+            SELECT k.id, k.name FROM product_variants v
+            JOIN products p ON p.tenant_id = v.tenant_id AND p.id = v.product_id
+            JOIN categories k ON k.tenant_id = p.tenant_id AND k.id = p.category_id
+            WHERE v.tenant_id = ${T}::uuid AND v.id = sold.variant_id OFFSET 0) c ON true
+          GROUP BY 1 ORDER BY 5 DESC, 2 ASC`,
+        );
         const columns = [
           col('label', group === 'product' ? 'Article' : 'Catégorie', 'text'),
           ...(group === 'product' ? [col('sku', 'SKU', 'text')] : []),
@@ -292,8 +301,7 @@ export class ReportsService {
         Prisma.sql`
           SELECT p.method_code AS code, MAX(pm.name) AS name,
                  COUNT(DISTINCT s.id)::int AS n, SUM(p.amount) AS amount
-          FROM sale_payments p
-          JOIN sales s ON s.tenant_id = p.tenant_id AND s.id = p.sale_id
+          FROM sales s ${PAYMENTS_OF_SALE}
           LEFT JOIN payment_methods pm ON pm.tenant_id = p.tenant_id AND pm.id = p.method_id
           WHERE ${base}
           GROUP BY p.method_code
@@ -836,7 +844,7 @@ export class ReportsService {
       const top = await tx.$queryRaw<Array<{ label: string; qty: Dec; net: Dec }>>(Prisma.sql`
         SELECT MAX(l.product_name || CASE WHEN l.variant_name = '' THEN '' ELSE ' — ' || l.variant_name END) AS label,
                SUM(l.quantity) AS qty, SUM(l.net_amount) AS net
-        FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
+        FROM sales s ${LINES_OF_SALE}
         WHERE s.tenant_id = ${T}::uuid AND s.status = 'completed'
           AND s.occurred_at >= ${s.from} AND s.occurred_at < ${s.to}
           AND (${br}::uuid IS NULL OR s.branch_id = ${br}::uuid)
