@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiHarness, NEW_PASSWORD, Tenant } from './api-harness';
@@ -150,6 +158,15 @@ describe('Phase 9 — sauvegarde chiffrée et restauration (bases séparées)', 
       .body;
     expect(before.lostOperations).toBe(false);
 
+    // Un pg_restore plus récent, premier du PATH, ne doit pas être choisi : il échouerait.
+    const newer = join(dir, 'bin');
+    mkdirSync(newer);
+    writeFileSync(
+      join(newer, 'pg_restore'),
+      '#!/bin/sh\necho "pg_restore (PostgreSQL) 99.0"\n[ "$1" = --version ]\n',
+      { mode: 0o755 },
+    );
+    process.env.PATH = `${newer}:${process.env.PATH}`;
     expect(restore(file)).toContain('1 entreprise(s), 3 vente(s)');
     await restored.start({ DATABASE_URL: app(target) });
 

@@ -1,5 +1,6 @@
 /**
- * Sauvegarde et restauration chiffrées (pg_dump + age). Outils requis : pg_dump/pg_restore ≥ 16, age.
+ * Sauvegarde et restauration chiffrées (pg_dump + age). Outils requis : age, et pg_dump/pg_restore de la version
+ * majeure du serveur (16).
  *
  *   BACKUP_DATABASE_URL='<url propriétaire directe>' BACKUP_RECIPIENT='age1…' \
  *     npm run -s db:backup -- <dossier>
@@ -10,7 +11,7 @@
  * le fichier. La clé privée (`age-keygen`) se garde hors ligne, hors du dépôt.
  * Les URL passent par l'environnement : elles n'apparaissent ni dans les processus ni dans les journaux.
  */
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -55,6 +56,32 @@ async function sha256(file) {
   return hash.digest('hex');
 }
 
+/**
+ * Outil PostgreSQL de la MÊME version majeure que le serveur : un pg_dump/pg_restore plus récent écrit des
+ * réglages que le serveur refuse. Cherché dans PG_BIN, puis /usr/lib/postgresql/<version>/bin, puis PATH.
+ */
+async function pgTool(name, url) {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  const { rows } = await client.query(
+    `SELECT current_setting('server_version_num')::int / 10000 AS major`,
+  );
+  await client.end();
+  const { major } = rows[0];
+  const candidates = [
+    ...(process.env.PG_BIN ? [path.join(process.env.PG_BIN, name)] : []),
+    `/usr/lib/postgresql/${major}/bin/${name}`,
+    name,
+  ];
+  for (const tool of candidates) {
+    const { stdout } = spawnSync(tool, ['--version'], { encoding: 'utf8' });
+    if (Number(/\)\s+(\d+)/.exec(stdout ?? '')?.[1]) === major) return tool;
+  }
+  throw new Error(
+    `${name} version ${major} introuvable (celle du serveur) : installez postgresql-client-${major} ou indiquez son dossier dans PG_BIN.`,
+  );
+}
+
 async function backup(dir) {
   const env = pgEnv(need('BACKUP_DATABASE_URL'));
   const recipient = need('BACKUP_RECIPIENT');
@@ -62,8 +89,9 @@ async function backup(dir) {
   const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
   const file = path.join(dir, `toppos-${stamp}.dump.age`);
   const partial = `${file}.partial`;
+  const dumpTool = await pgTool('pg_dump', process.env.BACKUP_DATABASE_URL);
   try {
-    const dump = run('pg_dump', ['--format=custom', '--no-owner'], env, [
+    const dump = run(dumpTool, ['--format=custom', '--no-owner'], env, [
       'ignore',
       'pipe',
       'inherit',
@@ -109,6 +137,7 @@ async function restore(file) {
     if (role.rowCount === 0) {
       throw new Error('Rôle toppos_app absent : lancez d’abord scripts/create-app-role.sql.');
     }
+    const restoreTool = await pgTool('pg_restore', url);
     const age = run(
       'age',
       ['--decrypt', '--identity', identity, file],
@@ -116,7 +145,7 @@ async function restore(file) {
       ['ignore', 'pipe', 'inherit'],
     );
     const pg = run(
-      'pg_restore',
+      restoreTool,
       ['--no-owner', '--single-transaction', '--exit-on-error', '--dbname', pgEnv(url).PGDATABASE],
       pgEnv(url),
       ['pipe', 'inherit', 'inherit'],

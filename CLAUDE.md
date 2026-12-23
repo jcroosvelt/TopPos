@@ -16,7 +16,7 @@ npm test                                  # unitaires + e2e, sans base de donné
 TEST_DATABASE_ADMIN_URL=postgresql://<superuser>@localhost:5432/postgres npm run test:db   # PostgreSQL réel
 npm run smoke:dist                        # handler serverless compilé
 TEST_DATABASE_ADMIN_URL=… npm run test:load   # charge, base jetable (≈ 1 min)
-npm run -s db:backup | db:restore         # sauvegardes chiffrées (docs/DEPLOYMENT.md §9 ; exige age, pg_dump ≥ 16)
+npm run -s db:backup | db:restore         # sauvegardes chiffrées (docs/DEPLOYMENT.md §9 ; exige age, pg_dump 16)
 
 # Flutter (mobile/) — SDK épinglé : 3.50.3
 flutter pub get && dart format lib test && flutter analyze && flutter test

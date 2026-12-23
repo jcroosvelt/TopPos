@@ -148,7 +148,7 @@ flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=ht
 
 ## 9. Sauvegarde et restauration
 
-Outils : `age` et `pg_dump`/`pg_restore` 16 ou plus. Une fois : `age-keygen -o cle-sauvegarde.txt`, à garder **hors ligne et hors du
+Outils : `age` et `pg_dump`/`pg_restore` **de la version du serveur (16), pas plus récents** : le script les cherche seul (`PG_BIN` pour un autre dossier). Une fois : `age-keygen -o cle-sauvegarde.txt`, à garder **hors ligne et hors du
 dépôt**. Seule la clé publique (`age1…`) sert à sauvegarder ; sans la clé privée, les fichiers sont perdus.
 
 ```bash
