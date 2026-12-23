@@ -5,7 +5,12 @@
     <application
         android:label="TopPos"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+        <!-- Aucune sauvegarde ni transfert automatique : la base locale est chiffrée avec une clé
+             liée au téléphone, et deux appareils ne doivent jamais partager une même file d'envoi. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

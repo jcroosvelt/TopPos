@@ -36,9 +36,9 @@ annulation, retours partiels sans dérive d'arrondi, isolation entre entreprises
 | Mise à jour avec opérations en attente | `offline_test.dart` (enregistrement d'une version antérieure, champs optionnels absents) |
 | Deux appareils, même article | `offline_test.dart` ; backend (stock épuisé → `needs_review`, rejouable après réapprovisionnement) |
 | Révocation / refus d'appareil | `offline_test.dart` (403 : ventes conservées) ; backend (`device_required`, identifiant d'un autre appareil) |
-| Restauration de sauvegarde | `offline_test.dart` (recul de `serverTime` → rechargement). **La restauration serveur elle-même n'est pas testée** (Phase 9) |
+| Restauration de sauvegarde | `recovery_test.dart` (époque, ventes renvoyées, coupure pendant la reprise) ; backend `phase9-restore.db-spec.ts` (sauvegarde chiffrée réelle, base neuve, API rouverte) |
 
-Non couvert : appareil Android réel, coupure réseau réelle, base Neon réelle, endurance (milliers d'opérations), chiffrement local.
+Non couvert : appareil Android réel, coupure réseau réelle.
 
 ## Phase 5 — clients, crédit, achats, finances
 Backend `test/db/api-phase5.db-spec.ts` (19 tests, PostgreSQL réel) : permissions par route et grants des rôles existants ; clients
@@ -63,3 +63,15 @@ Backend : `api-phase5.db-spec.ts` (retour sur vente à crédit : créance rédui
 la migration `20261224000000`. Flutter `test/features/phase7` : ticket PDF (génération, arithmétique des remises), onglet Inventaire et
 historique des mouvements (corps des requêtes, clôture), édition de produit et ajout de variante (`version` envoyée) ; `sales_test.dart`
 (parcours de retour). Mise en attente/reprise de paniers (`held_cart_test.dart`). Non couvert : impression sur appareil réel (`Printing.layoutPdf`), scanner caméra, Neon réel.
+
+## Phase 9 — stabilisation
+| Exigence | Où |
+| --- | --- |
+| Sécurité | `phase9-security.db-spec.ts` : toutes les routes montées (jeton, permission, falsification, autre entreprise, entrées hostiles, volume) |
+| Charge | `npm run test:load` : plusieurs instances compilées, ventes et lots simultanés, puis contrôle exact des ventes, numéros, caisses et stocks |
+| Hors ligne prolongé | `recovery_test.dart` : 3 000 ventes sur 7 jours, fichier chiffré, redémarrages, réponses perdues |
+| Plusieurs appareils | `phase9-devices.db-spec.ts` : 6 caisses coupées 3 jours, lots envoyés en double, stock insuffisant puis rejeu, appareil révoqué, employé suspendu |
+| Restauration | `phase9-restore.db-spec.ts` : exige `age` et `pg_dump` 16 ; leur absence fait échouer le test |
+| Gestion d'équipe | `mobile/test/features/team` |
+
+Non couvert : appareil Android physique, imprimante, scanner et balance réels, API déployée sur Vercel, clavier et lecteur d'écran Android.

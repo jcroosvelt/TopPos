@@ -57,6 +57,17 @@ class UserProfile {
   /// Dernière licence validée par le serveur (absente d'un ancien cache).
   final LicenseInfo? license;
 
+  String get roleLabel => switch (roleCode) {
+    'owner' => 'Propriétaire',
+    'admin' => 'Administrateur',
+    'manager' => 'Manager',
+    'cashier' => 'Caissier',
+    'storekeeper' => 'Magasinier',
+    'accountant' => 'Comptable',
+    'waiter' => 'Serveur',
+    _ => 'Rôle personnalisé',
+  };
+
   /// L'interface masque ce qui est interdit, mais seul le serveur fait foi.
   bool can(String permission) => permissions.contains(permission);
 

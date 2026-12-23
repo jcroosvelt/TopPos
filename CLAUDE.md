@@ -3,7 +3,7 @@
 1. **Lire d'abord** `MASTERPROMPT_TOPPOS.md` (spécification de référence) puis `docs/ARCHITECTURE.md`
    et `docs/DECISIONS/` (écarts et hypothèses déjà tranchés).
 2. Travailler **par phases** (plan §14) ; ne pas commencer la phase suivante avant validation.
-   Phase actuelle : **0 à 7 validées ; 8 (extensions sectorielles) terminée, en attente de validation** → prochaine : Phase 9 (voir `MASTERPROMPT_TOPPOS.md` §14).
+   Phase actuelle : **0 à 8 validées ; 9 (stabilisation et publication) terminée, en attente de validation** (dernière phase du plan §14).
 3. Rendre compte au format du §17 ; ne jamais présenter un test non exécuté comme réussi.
 
 ## Commandes
@@ -15,6 +15,8 @@ npm run lint && npm run format:check && npm run typecheck
 npm test                                  # unitaires + e2e, sans base de données
 TEST_DATABASE_ADMIN_URL=postgresql://<superuser>@localhost:5432/postgres npm run test:db   # PostgreSQL réel
 npm run smoke:dist                        # handler serverless compilé
+TEST_DATABASE_ADMIN_URL=… npm run test:load   # charge, base jetable (≈ 1 min)
+npm run -s db:backup | db:restore         # sauvegardes chiffrées (docs/DEPLOYMENT.md §9 ; exige age, pg_dump ≥ 16)
 
 # Flutter (mobile/) — SDK épinglé : 3.50.3
 flutter pub get && dart format lib test && flutter analyze && flutter test

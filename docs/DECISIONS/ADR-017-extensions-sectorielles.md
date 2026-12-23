@@ -1,6 +1,6 @@
 # ADR-017 — Extensions sectorielles (Phase 8)
 
-- Statut : proposé (en attente de validation de la Phase 8)
+- Statut : accepté (Phase 8 validée)
 - Date : 2026-12-23
 
 ## Contexte

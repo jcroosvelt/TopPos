@@ -1,8 +1,8 @@
 # Déploiement
 
-> Statut : **base Neon à jour (16 migrations, 2026-12-23)** ; API Vercel et Web **non déployées**.
+> Statut : **base Neon à jour (17 migrations, 2026-12-23)** ; API Vercel et Web **non déployées**.
 > Projet Neon `toppos` (`still-math-18682079`, aws-us-east-1, PostgreSQL 16, branche `main` par défaut).
-> Les 16 migrations (Phases 0 à 8) y sont appliquées et enregistrées dans `_prisma_migrations`. Si le port 5432 est fermé :
+> Les 17 migrations (Phases 0 à 9) y sont appliquées et enregistrées dans `_prisma_migrations`. Si le port 5432 est fermé :
 > `DIRECT_URL='<url propriétaire>' npm run migrate:neon-https` (HTTPS), compatible avec `prisma migrate deploy`. Rôle `toppos_app` créé **sans mot de passe** (connexion impossible
 > tant qu'il n'est pas défini) : le définir dans la console Neon (Roles → Reset password), puis construire
 > `DATABASE_URL` avec l'hôte pooler. Aucun secret n'est versionné ni consigné ici. Aucune entreprise
@@ -33,6 +33,7 @@ Vercel (Project → Settings → Environment Variables), une valeur distincte pa
 | `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS`, `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`, `PASSWORD_SCRYPT_LOG_N` | durées et coûts d'authentification (défauts : 900 s, 30 j, 5, 15 min, 17) |
 | `PLATFORM_TOKEN_TTL_SECONDS` | durée du jeton de l'éditeur (défaut 1800 s) |
 | `DB_POOL_MAX`, `THROTTLE_*`, `LOG_LEVEL` | réglages |
+| `TRUST_PROXY_HOPS` | nombre de proxys de confiance devant l'API (défaut : 1 sur Vercel, 0 ailleurs). Trop élevé, un client pourrait falsifier son adresse |
 
 L'application Flutter ne reçoit **jamais** d'identifiants Neon : uniquement `API_BASE_URL`.
 
@@ -83,31 +84,54 @@ Prérequis à valider au premier déploiement (non testables hors Vercel) :
 ## 5. Application Web sur Vercel
 
 Projet distinct, Root Directory = `mobile/`. Le build Flutter se fait en CI (Vercel n'a pas Flutter) ;
-les fichiers `build/web` sont déployés. Ajouter dans le déploiement un `vercel.json` réécrivant
-toutes les routes vers `index.html` (nécessaire pour `usePathUrlStrategy`) :
+les fichiers `build/web` sont déployés. `mobile/web/vercel.json` est copié dans `build/web` par le build : réécriture de toutes
+les routes vers `index.html` et en-têtes de sécurité (CSP, HSTS, anti-cadre). Déploiement, une fois autorisé :
 
-```json
-{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }
+```bash
+cd mobile && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://<api>/api/v1
+vercel deploy build/web --prod        # puis ajouter l'origine du site à CORS_ORIGINS de l'API
 ```
 
 ## 6. Android
 
-Les APK/AAB sont construits par GitHub Actions, jamais hébergés sur Vercel. La signature de
-release utilise **uniquement** des secrets GitHub (keystore encodé, mots de passe) ; aucun
-keystore dans le dépôt. Le workflow de publication (distinct du Web) sera ajouté avec la
-première version distribuable. Identifiant d'application provisoire : `app.toppos.pos`
-(**à valider avant toute publication** : il est définitif une fois sur le Play Store).
+Identifiant d'application provisoire : `app.toppos.pos` (**à valider avant toute publication** : définitif une fois sur le Play Store).
 
-## 7. CI GitHub Actions
+**Clé de publication.** À créer une seule fois, par le propriétaire, et à conserver en deux endroits sûrs : sans elle, plus aucune
+mise à jour ne peut être installée par-dessus la version en service.
+
+```bash
+keytool -genkeypair -v -keystore toppos-release.jks -alias toppos -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Sur un poste : `mobile/android/key.properties` (ignoré par git) avec `storeFile` (chemin absolu), `storePassword`, `keyAlias`,
+`keyPassword`. En CI : les variables `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+Sans clé, `flutter build apk --release` **échoue volontairement** : une version signée avec la clé de développement ne pourrait
+jamais être mise à jour. Pour un essai rapide : `flutter build apk --debug`.
+
+```bash
+flutter build apk --release --dart-define=API_BASE_URL=https://<api>/api/v1        # installation directe
+flutter build appbundle --release --dart-define=API_BASE_URL=https://<api>/api/v1  # Play Store
+```
+
+La sauvegarde automatique Android est désactivée : la base locale est chiffrée avec une clé propre au téléphone.
+
+## 7. CI et publication
 
 | Workflow | Contenu |
 | --- | --- |
-| `backend-ci.yml` | `prisma validate`, lint, format, types, build, tests unitaires/e2e, **tests PostgreSQL réels**, smoke test du build, audit |
+| `backend-ci.yml` | `prisma validate`, lint, format, types, build, tests unitaires/e2e, **tests PostgreSQL réels** (dont sauvegarde/restauration), smoke test, audit |
 | `mobile-ci.yml` | format, analyse (`--fatal-infos`), tests, build Web ; job Android distinct (APK debug) |
+| `release.yml` | sur un tag `vX.Y.Z` : APK et AAB signés avec sommes SHA-256, et build Web, **archivés** 90 jours (deux jobs indépendants) |
 
-Les workflows n'ont pas encore tourné sur GitHub : leurs commandes ont été exécutées localement
-une à une (voir CHANGELOG). Les déploiements automatiques (Web, API, Android) sont volontairement
-absents : étapes distinctes à ajouter quand les projets Vercel/Neon et les secrets existent.
+`release.yml` ne déploie rien : la mise en ligne du Web (Vercel) et l'envoi au Play Store restent deux gestes distincts.
+À configurer dans GitHub → Settings → Secrets and variables → Actions : secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` ; variable `API_BASE_URL`.
+
+**Publier une version** : mettre à jour `version:` dans `mobile/pubspec.yaml` (le nombre après `+` doit toujours augmenter) et
+`backend/package.json`, compléter le CHANGELOG, vérifier les CI, puis `git tag v1.0.0 && git push origin v1.0.0`.
+
+**Revenir en arrière** : API et Web, promouvoir le déploiement Vercel précédent. Android n'accepte pas de version inférieure :
+republier l'ancien code avec un numéro supérieur. Base : corriger par une nouvelle migration (voir DATABASE_MIGRATIONS).
 
 ## 8. Reproduire localement
 
@@ -121,3 +145,40 @@ TEST_DATABASE_ADMIN_URL=postgresql://<superuser>:<pwd>@localhost:5432/postgres n
 cd mobile && flutter pub get && flutter analyze && flutter test
 flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://<api>/api/v1
 ```
+
+## 9. Sauvegarde et restauration
+
+Outils : `age` et `pg_dump`/`pg_restore` 16 ou plus. Une fois : `age-keygen -o cle-sauvegarde.txt`, à garder **hors ligne et hors du
+dépôt**. Seule la clé publique (`age1…`) sert à sauvegarder ; sans la clé privée, les fichiers sont perdus.
+
+```bash
+cd backend
+# Sauvegarder (lecture seule sur la base) : produit <date>.dump.age et son .sha256
+BACKUP_DATABASE_URL='<url directe, rôle propriétaire>' BACKUP_RECIPIENT='age1…' npm run -s db:backup -- /chemin/sauvegardes
+# Restaurer dans une base VIDE, où le rôle toppos_app existe déjà
+RESTORE_DATABASE_URL='<url propriétaire de la base vide>' AGE_IDENTITY_FILE=/chemin/cle-sauvegarde.txt \
+  npm run -s db:restore -- /chemin/sauvegardes/<fichier>.dump.age
+```
+
+La restauration refuse un fichier altéré, une mauvaise clé et une base non vide ; elle s'exécute en une seule transaction, vérifie
+la RLS, puis change l'« époque » des données. **Procédure après incident :**
+
+1. Couper l'API (retirer le déploiement ou `DATABASE_URL`) : aucune vente ne doit arriver pendant l'opération.
+2. Restaurer dans une base neuve ; garder l'ancienne intacte.
+3. Pointer `DATABASE_URL` vers la nouvelle base, rouvrir l'API, contrôler `/health/ready`.
+4. Chaque caisse le détecte à sa prochaine synchronisation, recharge le catalogue et **renvoie seule** ses ventes des 14 derniers
+   jours ; le serveur ignore celles qu'il a déjà.
+5. À ressaisir à la main : ce qui n'existe qu'au serveur et date d'après la sauvegarde (achats, dépenses, règlements, mouvements de
+   stock, ouvertures de caisse, commandes de restaurant). Une vente renvoyée sans caisse ouverte passe « à vérifier » : ouvrir la
+   caisse, puis *Réessayer*.
+
+Si la base est ramenée en arrière par Neon (*Restore* à un instant donné), exécuter ensuite `scripts/after-restore.sql` avec le rôle
+propriétaire : c'est ce qui prévient les caisses.
+
+Rythme conseillé : une sauvegarde par jour, conservée hors de Neon, et un essai de restauration par trimestre. Rien n'est planifié
+automatiquement aujourd'hui.
+
+## 10. Test de charge
+
+`TEST_DATABASE_ADMIN_URL=… npm run test:load -- --tenants 4 --tills 10 --seconds 25 --instances 3` (base jetable, jamais la production).
+Le script échoue si une vente manque, si un numéro est en double, si le stock ou la caisse ne tombent pas juste, ou si les délais dépassent les seuils.

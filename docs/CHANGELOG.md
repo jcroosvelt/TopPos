@@ -1,6 +1,29 @@
 # Changelog
 
-## [Phase 8 — Extensions sectorielles] — 2026-12-23 (en attente de validation)
+## [1.0.0 — Phase 9, stabilisation et publication] — 2026-12-23 (en attente de validation)
+
+### Ajouté (migration `20270102000000_restore_recovery`, ADR-018)
+- **Écran Équipe** : employés (création, rôle, succursale, suspension, mot de passe, déconnexion), rôles et droits, succursales, appareils.
+  Le serveur le permettait déjà, l'application non.
+- **Sauvegarde et restauration chiffrées** (`npm run db:backup`, `db:restore`), testées de bout en bout.
+- **Après une restauration**, chaque appareil renvoie seul ses ventes des 14 derniers jours, sans doublon.
+- **Reprise** par un responsable des ventes laissées par un autre employé ; **réactivation** d'un appareil révoqué.
+- **Test de charge** (`npm run test:load`), balayage de sécurité de toutes les routes, tests multi-appareils et 3 000 ventes hors ligne.
+- **Publication** : APK et AAB signés, workflow `release.yml` sur tag, en-têtes de sécurité du site Web, guide d'utilisation.
+
+### Corrigé
+- Plusieurs caisses derrière la même connexion partageaient une seule limite de débit et se bloquaient.
+- Forte charge : erreur 500 ; désormais attente, puis 503 que l'application réessaie.
+- Même vente envoyée deux fois au même instant : une des deux réponses était une erreur 500.
+- Lot de ventes volumineux (> 100 ko) toujours refusé ; octets nuls provoquant une erreur 500.
+- Longues files d'attente : envoi environ deux fois plus rapide.
+- Android : la sauvegarde automatique aurait pu restaurer une base chiffrée sans sa clé.
+- Accueil : débordement sur téléphone étroit.
+
+### Déploiement
+17 migrations appliquées au projet Neon `toppos`. API et Web non déployées sur Vercel, rien sur le Play Store.
+
+## [Phase 8 — Extensions sectorielles] — 2026-12-23 (validée)
 
 ### Ajouté (migration `20270101000000_sector_extensions`, ADR-017)
 - **Boutique** : grille tailles × couleurs (3 caractéristiques, 200 combinaisons), stock par combinaison.

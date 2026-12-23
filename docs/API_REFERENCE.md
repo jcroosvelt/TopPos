@@ -6,7 +6,7 @@ jeton, **jamais** du corps ni de l'URL. Les champs inconnus du corps sont refus�
 
 | Méthode | Route | Permission | Remarque |
 | --- | --- | --- | --- |
-| POST | `/auth/login` | public | `{tenant, email, password, device?}` → jetons + profil ; 10/min |
+| POST | `/auth/login` | public | `{tenant, email, password, device?}` → jetons + profil ; 30/min par adresse |
 | POST | `/auth/refresh` | public | `{refreshToken}` → nouveaux jetons (rotation) ; 30/min |
 | POST | `/auth/logout` | connecté | ferme la session courante |
 | GET | `/auth/me` | connecté | profil, rôle, permissions effectives |
@@ -26,6 +26,7 @@ jeton, **jamais** du corps ni de l'URL. Les champs inconnus du corps sont refus�
 | PATCH | `/business` | `settings.manage` | `version` requise ; devise de base immuable |
 | GET | `/devices` | `devices.manage` | |
 | POST | `/devices/:id/revoke` | `devices.manage` | idempotent |
+| POST | `/devices/:id/reactivate` | `devices.manage` | idempotent ; respecte la limite d'appareils du contrat |
 | GET | `/audit-logs` | `audit.view` | filtres `action`, `entityType`, `entityId` |
 | GET | `/health`, `/health/ready` | public | |
 
@@ -96,8 +97,9 @@ Détail : `docs/SYNC_PROTOCOL.md`. Permission `sales.create` pour les deux route
 | Route | Rôle |
 | --- | --- |
 | `POST /sync/push` | envoie 1 à 50 opérations `sale.create` ; HTTP 200 avec un résultat par opération (`synced`, `needs_review`, `failed`, `retry`) |
-| `GET /sync/pull?cursor=&limit=&branchId=` | catalogue incrémental (sans prix d'achat), catégories, moyens de paiement, soldes, entreprise/succursale, `cursor`, `hasMore`, `serverTime` |
+| `GET /sync/pull?cursor=&limit=&branchId=&lastOp=` | catalogue incrémental (sans prix d'achat), catégories, moyens de paiement, soldes, entreprise/succursale, `cursor`, `hasMore`, `serverTime`, `dataEpoch`, `lostOperations` |
 
+Codes généraux : `server_busy` (503, avec `Retry-After`), `payload_too_large` (413), `invalid_characters` (400).
 Codes : `device_required` (400, jeton sans appareil), `invalid_payload`, `operation_too_old`, `operation_owned_by_other_device`
 (dans les résultats), `branch_forbidden` (403). Le reçu d'une vente synchronisée expose `occurredAt` (instant réel de la vente).
 

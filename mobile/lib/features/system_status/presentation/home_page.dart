@@ -269,7 +269,7 @@ class _ProfileCard extends StatelessWidget {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             Text(profile.email),
-            Text('Rôle : ${profile.roleCode}'),
+            Text('Rôle : ${profile.roleLabel}'),
           ],
         ),
       ),

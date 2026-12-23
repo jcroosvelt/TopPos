@@ -1,6 +1,6 @@
 # Sécurité
 
-> Statut Phase 1 : authentification et autorisation en place (ADR-004).
+> Statut Phase 9 : revue de toutes les routes automatisée (`test/db/phase9-security.db-spec.ts`).
 
 ## En place
 - Aucun secret versionné ; `.env*` ignorés (sauf `.env.example` sans valeur réelle).
@@ -24,6 +24,16 @@
 - **Audit** : connexions, échecs, créations/modifications sensibles, écrits dans la même transaction,
   sans secret.
 
+- **Balayage automatique** : le test énumère les routes réellement montées. Sans jeton : 401 ; sans permission : 403 ; jetons
+  falsifiés, expirés ou d'une autre audience : refusés ; identifiants d'une autre entreprise : aucune lecture ni écriture (empreinte
+  de toutes les tables avant/après) ; entrées hostiles : jamais de 500. Une nouvelle route publique fait échouer le test tant
+  qu'elle n'est pas déclarée.
+- **Limitation de débit** par session (les caisses d'une même boutique partagent une adresse) ; par adresse avant connexion.
+- **Corps limité à 1 Mo** ; octets nuls et caractères Unicode invalides refusés (400 `invalid_characters`).
+- **Sauvegardes chiffrées** (age, clé privée hors ligne) avec contrôle d'intégrité ; restauration testée de bout en bout.
+- **Web** : CSP stricte, HSTS, interdiction d'affichage dans un cadre (`mobile/web/vercel.json`).
+- **Android** : sauvegarde automatique désactivée, aucune version publiée signée avec la clé de développement.
+
 ## Limites connues
 - **Rate limiting** : compteurs en mémoire d'instance (voir ARCHITECTURE §3.2). À compléter par le WAF Vercel.
 - **Mot de passe oublié par e-mail, MFA, SSO** : non implémentés (aucun service d'envoi configuré) ;
@@ -32,12 +42,9 @@
   un XSS pourrait l'exploiter. Compteurs de limitation de débit en mémoire d'instance.
 - **Rotation du `JWT_SECRET`** : change = déconnexion de tous les utilisateurs (les jetons de
   rafraîchissement restent valides : ils sont opaques).
-- **Base locale** : chiffrée AES-256-GCM sur Android/bureau, clé dans le Keystore (ADR-015) ; Web : chiffrée aussi, mais la clé reste accessible à la page (XSS). Sauvegardes chiffrées testées : Phase 9.
+- **Base locale** : chiffrée AES-256-GCM sur Android/bureau, clé dans le Keystore (ADR-015) ; Web : chiffrée aussi, mais la clé reste accessible à la page (XSS).
 
 ## Dépendances
-`npm audit --omit=dev` signale 3 vulnérabilités « high » sur la chaîne `prisma → @prisma/config →
-effect` (ReDoS dans `Schema.TemplateLiteral`, GHSA-7589-6fvf-x4pw). Analyse : ce code appartient au
-**CLI Prisma** (outil de build/migration, `devDependency`) et n'est jamais exécuté dans la fonction
-serverless ni sur des entrées utilisateur. Risque jugé faible ; le correctif proposé par npm
-(rétrograder Prisma en 6.12) est une régression majeure injustifiée. À re-vérifier à chaque mise à
-jour de Prisma. La CI bloque à partir du niveau `critical`.
+`npm audit` : **0 vulnérabilité** au 2026-12-23. Deux dépendances du CLI Prisma (`effect`, `mysql2`), jamais exécutées par l'API, sont
+forcées à leur version corrigée par `overrides` dans `package.json` ; à retirer quand Prisma les aura mises à jour. La CI bloque à
+partir du niveau `high`.

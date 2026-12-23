@@ -216,7 +216,10 @@ class _TopBar extends StatelessWidget {
               ...actions,
               if (profile != null) ...[
                 const SizedBox(width: AppSpacing.md),
-                const Flexible(child: SyncStatusChip()),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 260),
+                  child: const SyncStatusChip(),
+                ),
                 const SizedBox(width: AppSpacing.md),
                 CircleAvatar(
                   backgroundColor: BrandColors.blue,
@@ -234,7 +237,7 @@ class _TopBar extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        profile!.roleCode,
+                        profile!.roleLabel,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],

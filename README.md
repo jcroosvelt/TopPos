@@ -12,7 +12,8 @@ d'abord. Installation privée réalisée exclusivement par l'éditeur.
 | [`docs/`](docs) | Architecture, schéma, déploiement, sécurité, décisions (ADR) |
 
 Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](MASTERPROMPT_TOPPOS.md).
-État d'avancement : **Phase 6 — rapports et administration** terminée, en attente de validation (Phases 0 à 5 validées) (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md), [`docs/DECISIONS/ADR-009-rapports-administration.md`](docs/DECISIONS/ADR-009-rapports-administration.md)).
+État d'avancement : **version 1.0.0, Phase 9** terminée, en attente de validation (voir [`docs/CHANGELOG.md`](docs/CHANGELOG.md)).
+Utilisateurs : [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
 
 ## Démarrage rapide
 

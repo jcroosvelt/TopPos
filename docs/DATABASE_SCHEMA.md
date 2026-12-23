@@ -149,3 +149,8 @@ Boutique : `variant_options`. Supermarché : `aisles`, `aisle_products`, `scale_
 `kitchen_tickets`, `restaurant_bills`. Quincaillerie et grossiste : `variant_units`, `price_tiers`. Toutes portent
 `tenant_id`, RLS forcée et FK composites ; isolation testée par `sector-isolation.db-spec.ts`. Invariant : pour un article suivi,
 la somme des lots égale `inventories.quantity`. Retour arrière : `prisma/rollbacks/20270101000000_sector_extensions.down.sql`.
+
+## Phase 9 — restauration et reprise (migration `20270102000000_restore_recovery`)
+`system_state` : une seule ligne, globale (sans `tenant_id` : aucune donnée d'entreprise), lecture seule pour `toppos_app` ; `data_epoch`
+change après chaque restauration. `sync_operations.original_user_id` : auteur d'une vente envoyée par un responsable (FK composite vers
+`users`). Retour arrière : `prisma/rollbacks/20270102000000_restore_recovery.down.sql`.
