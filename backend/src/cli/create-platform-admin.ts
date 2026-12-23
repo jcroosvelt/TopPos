@@ -6,8 +6,8 @@
  * une seule fois ; il devra être changé à la première connexion.
  */
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../src/app.module';
-import { PlatformAuthService } from '../src/platform/platform-auth.service';
+import { AppModule } from '../app.module';
+import { PlatformAuthService } from '../platform/platform-auth.service';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);

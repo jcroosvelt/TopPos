@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
-import { LINES_OF_SALE, PAYMENTS_OF_SALE } from '../common/sql';
+import { LINES_OF_SALE, PAYMENTS_OF_SALE, SALE_OF_RETURN } from '../common/sql';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money } from '../sales/money';
 import {
@@ -352,8 +352,7 @@ export class ReportsService {
       tx.$queryRaw<Array<{ k: string; n: number; refund: Dec }>>(Prisma.sql`
         SELECT to_char(r.created_at AT TIME ZONE ${s.tz}, 'YYYY-MM-DD') AS k,
                COUNT(*)::int AS n, SUM(r.refund_total) AS refund
-        FROM sale_returns r
-        JOIN sales s ON s.tenant_id = r.tenant_id AND s.id = r.sale_id
+        FROM sale_returns r ${SALE_OF_RETURN}
         WHERE r.tenant_id = ${s.tenantId}::uuid
           AND r.created_at >= ${s.from} AND r.created_at < ${s.to}
           AND (${s.branchId}::uuid IS NULL OR s.branch_id = ${s.branchId}::uuid)
@@ -812,8 +811,7 @@ export class ReportsService {
       const returnsToday = dec(
         await one(
           tx.$queryRaw(Prisma.sql`
-          SELECT COALESCE(SUM(r.refund_total), 0) AS v FROM sale_returns r
-          JOIN sales s ON s.tenant_id = r.tenant_id AND s.id = r.sale_id
+          SELECT COALESCE(SUM(r.refund_total), 0) AS v FROM sale_returns r ${SALE_OF_RETURN}
           WHERE r.tenant_id = ${T}::uuid AND r.created_at >= ${s.from} AND r.created_at < ${s.to}
             AND (${br}::uuid IS NULL OR s.branch_id = ${br}::uuid)`),
         ),

@@ -178,13 +178,29 @@ export class SyncService {
 
   // ───────────── Téléchargement des changements distants ─────────────
 
+  /** Utilisateur sans succursale attitrée : celle de sa caisse ouverte, sinon l'unique active. */
+  private async workingBranch(tx: Prisma.TransactionClient, auth: AuthContext) {
+    const { tenantId, userId } = auth;
+    const session = await tx.cashSession.findFirst({
+      where: { tenantId, cashierUserId: userId, status: 'open' },
+      select: { branchId: true },
+    });
+    if (session) return session.branchId;
+    const active = await tx.branch.findMany({
+      where: { tenantId, isActive: true },
+      select: { id: true },
+      take: 2,
+    });
+    return active.length === 1 ? active[0].id : null;
+  }
+
   /**
    * Catalogue modifié depuis le curseur, références et soldes de la succursale.
    * Les prix d'achat ne sont jamais envoyés aux appareils de vente.
    * Le curseur est un horodatage : un produit en bordure peut être renvoyé (le client fusionne par id).
    */
   async pull(auth: AuthContext, q: SyncPullQuery) {
-    const branchId = q.branchId ?? auth.branchId ?? null;
+    const requested = q.branchId ?? auth.branchId ?? null;
     if (auth.branchId && q.branchId && q.branchId !== auth.branchId) {
       throw new ForbiddenException({
         code: 'branch_forbidden',
@@ -193,6 +209,7 @@ export class SyncService {
     }
     const since = q.cursor ? new Date(q.cursor) : new Date(0);
     return this.prisma.withTenant(auth.tenantId, async (tx) => {
+      const branchId = requested ?? (await this.workingBranch(tx, auth));
       const rows = await tx.product.findMany({
         where: { tenantId: auth.tenantId, updatedAt: { gte: since } },
         orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],

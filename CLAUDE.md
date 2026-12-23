@@ -3,7 +3,7 @@
 1. **Lire d'abord** `MASTERPROMPT_TOPPOS.md` (spécification de référence) puis `docs/ARCHITECTURE.md`
    et `docs/DECISIONS/` (écarts et hypothèses déjà tranchés).
 2. Travailler **par phases** (plan §14) ; ne pas commencer la phase suivante avant validation.
-   Phase actuelle : **0 à 6 validées ; 7 (administration centrale et licences) terminée, en attente de validation** → prochaine : Phase 8 (voir `MASTERPROMPT_TOPPOS.md` §14).
+   Phase actuelle : **0 à 7 validées ; 8 (extensions sectorielles) terminée, en attente de validation** → prochaine : Phase 9 (voir `MASTERPROMPT_TOPPOS.md` §14).
 3. Rendre compte au format du §17 ; ne jamais présenter un test non exécuté comme réussi.
 
 ## Commandes
@@ -18,7 +18,7 @@ npm run smoke:dist                        # handler serverless compilé
 
 # Flutter (mobile/) — SDK épinglé : 3.50.3
 flutter pub get && dart format lib test && flutter analyze && flutter test
-flutter build web --release --dart-define=API_BASE_URL=https://<api>/api/v1
+flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://<api>/api/v1
 ```
 
 ## Règles du dépôt (rappel des plus critiques)
@@ -29,4 +29,5 @@ flutter build web --release --dart-define=API_BASE_URL=https://<api>/api/v1
 - Le `tenantId` vient de l'identité authentifiée, **jamais** d'un champ client.
 - Argent : `numeric`, jamais de flottants ; devise et taux enregistrés sur chaque transaction.
 - Versions de dépendances épinglées ; justifier tout changement de stack (ADR).
-- Ne pas déployer ni créer de ressources Vercel/Neon sans demande explicite du propriétaire.
+- Neon : appliquer chaque nouvelle migration sans attendre de demande (autorisation permanente du propriétaire).
+  Vercel : ne rien déployer ni créer sans sa demande explicite.

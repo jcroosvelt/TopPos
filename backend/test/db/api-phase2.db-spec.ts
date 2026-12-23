@@ -78,6 +78,7 @@ describe('API Phase 2 — catalogue et stocks (PostgreSQL réel, RLS active)', (
         'kg',
         'l',
         'm',
+        'm2',
         'pce',
       ]);
     });

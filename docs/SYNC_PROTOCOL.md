@@ -35,6 +35,9 @@ Règles serveur :
 - Erreurs globales : 400 (lot invalide, `device_required`), 401 (jeton), 403 (permission / appareil révoqué).
 
 ## `GET /sync/pull?cursor=&limit=&branchId=`
+`branchId` absent : succursale de l'utilisateur, sinon celle de sa caisse ouverte, sinon l'unique active, sinon `null` (pas de soldes).
+`sectors` : réglages des extensions actives, jeu complet à chaque fois ; `null` sans extension.
+
 - `cursor` : ISO 8601 renvoyé par l'appel précédent (absent = tout). `limit` 1–500 (défaut 200).
 - `branchId` : succursale des soldes ; un utilisateur rattaché à une succursale ne peut pas en demander une autre (403 `branch_forbidden`).
 - Réponse : `products` (modifiés depuis le curseur, avec variantes et codes-barres, **sans prix d'achat**), `categories`,

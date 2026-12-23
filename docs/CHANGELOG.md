@@ -1,6 +1,27 @@
 # Changelog
 
-## [Phase 7 — Administration centrale et licences] — 2026-12-22 (en attente de validation)
+## [Phase 8 — Extensions sectorielles] — 2026-12-23 (en attente de validation)
+
+### Ajouté (migration `20270101000000_sector_extensions`, ADR-017)
+- **Boutique** : grille tailles × couleurs (3 caractéristiques, 200 combinaisons), stock par combinaison.
+- **Supermarché** : rayons par succursale, scan continu, étiquettes de balance au poids.
+- **Restaurant** : tables, commandes sur place et à emporter, écran de cuisine, additions entières ou partagées.
+- **Pharmacie** : lots et péremptions, premier périmé sorti en premier, blocage, traçabilité jusqu'au client.
+- **Quincaillerie** : conditionnements, vente à la longueur et à la surface.
+- **Grossiste** : paliers de prix, tarif de gros par client, conditionnements.
+- **Flutter** : écrans Restaurant, Commande, Cuisine, Lots, Rayons et balance ; réglages sur la fiche produit et la fiche client ;
+  création d'une unité depuis le formulaire produit ; unité `m2` fournie aux nouvelles entreprises.
+
+### Corrigé
+- `provision:tenant`, `platform:create-admin` et `start:dev` ne démarraient pas (métadonnées Nest absentes avec `tsx`).
+- Synthèse financière et rapports de retours : plan SQL pouvant dépasser 90 s sur 20 000 ventes.
+- Propriétaire sans succursale attitrée : la caisse reçoit désormais les soldes et les rayons.
+- Reçu à l'écran : montants à 2 décimales. Exports XLSX/PDF masqués quand le module n'est pas au contrat.
+
+### Déploiement
+Les 16 migrations sont appliquées au projet Neon `toppos`. API et Web non déployées sur Vercel.
+
+## [Phase 7 — Administration centrale et licences] — 2026-12-22 (validée)
 
 ### Ajouté (backend, migration `20261230000000_platform_admin`, ADR-016)
 - **Espace éditeur** `/admin/*` : comptes `platform_admins` (script `npm run platform:create-admin`), jeton d'audience distincte, clients, installations (préparation, activation, suspension, désactivation), licences (création, activation, renouvellement, suspension, révocation, limites, tolérance hors ligne), modules contractuels, suivi support/version, journal d'audit éditeur (ajout seul).
@@ -17,7 +38,7 @@
 MFA TOTP de l'éditeur, détection de recul d'horloge hors ligne, réémission de clé de licence, édition des limites/tolérance dans Flutter.
 
 ### Non réalisé
-Application des migrations à Neon, déploiement (non autorisés). MFA non obligatoire, pas de codes de secours.
+Déploiement Vercel (non autorisé) ; migrations appliquées à Neon le 2026-12-23. MFA non obligatoire, pas de codes de secours.
 
 ## [Complément — reste des phases 2 à 6] — 2026-12-19
 

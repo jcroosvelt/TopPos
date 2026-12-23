@@ -83,6 +83,8 @@ base Neon par le propriétaire du compte (voir [DEPLOYMENT.md](DEPLOYMENT.md)).
 | `platform/` | Administration centrale de l'éditeur : authentification, clients, installations, licences, support, audit (`/admin/*`) |
 | `catalog/`, `stock/` | Catalogue à variantes, journal de stock append-only (ADR-005) |
 | `sales/` | Sessions de caisse, ventes, paiements, annulations, retours (ADR-006) |
+| `sectors/` | Extensions activables : boutique, supermarché, restaurant, pharmacie, quincaillerie, grossiste ; moteur de prix commun (ADR-017) |
+| `cli/` | Commandes éditeur compilées (`provision:tenant`, `platform:create-admin`) |
 | `bootstrap.ts` | Configuration commune serveur local / serverless |
 
 ### 3.4 Convention d'isolation multi-tenant

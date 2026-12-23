@@ -16,6 +16,15 @@ String showAmount(String raw) {
   return '${neg ? '-' : ''}$whole.$frac';
 }
 
+/// Prix unitaire : 2 décimales au minimum, davantage seulement si elles comptent (« 8.3333 »).
+String showPrice(String raw) {
+  final frac = raw.contains('.') ? raw.split('.')[1] : '';
+  final extra = frac.length > 2
+      ? frac.substring(2).replaceAll(RegExp(r'0+$'), '')
+      : '';
+  return '${showAmount(raw)}$extra';
+}
+
 /// Vrai si la chaîne décimale est strictement positive.
 bool isPositiveAmount(String raw) {
   final t = raw.trim();

@@ -99,6 +99,7 @@ export class ProvisioningService {
             { tenantId, code: 'kg', name: 'Kilogramme', allowDecimal: true },
             { tenantId, code: 'l', name: 'Litre', allowDecimal: true },
             { tenantId, code: 'm', name: 'Mètre', allowDecimal: true },
+            { tenantId, code: 'm2', name: 'Mètre carré', allowDecimal: true },
           ],
         });
 

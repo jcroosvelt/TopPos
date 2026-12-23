@@ -61,4 +61,4 @@ lui attribue une licence et peut la suspendre. Aucune instance ne doit fonctionn
 - Pas de rotation automatique du mot de passe éditeur ; MFA non obligatoire ; pas de codes de secours (réinitialisation : script/SQL par le propriétaire).
 - Le jeton éditeur Web est en mémoire de page : un XSS pendant la session l'exposerait (durée 30 min, MFA possible).
 - Une seule licence « de référence » par installation ; pas de facturation ni de paiement automatique (interdit par la spécification).
-- Les migrations 20261224 à 20261230 ne sont **pas** appliquées à Neon (aucun déploiement autorisé).
+- Migrations appliquées à Neon le 2026-12-23 (autorisation permanente du propriétaire).

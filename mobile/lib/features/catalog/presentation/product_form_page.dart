@@ -71,6 +71,17 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     }
   }
 
+  Future<void> _newUnit() async {
+    final u = await showDialog<UnitRef>(
+      context: context,
+      builder: (_) => const _UnitDialog(),
+    );
+    if (u == null || !mounted) return;
+    ref.invalidate(unitsProvider);
+    await ref.read(unitsProvider.future);
+    if (mounted) setState(() => _unitId = u.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final units = ref.watch(unitsProvider);
@@ -92,8 +103,18 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
               loading: () => const LinearProgressIndicator(),
               error: (e, _) => Text(errorText(e)),
               data: (list) => DropdownButtonFormField<String>(
+                key: ValueKey((_unitId, list.length)),
                 initialValue: _unitId,
-                decoration: const InputDecoration(labelText: 'Unité *'),
+                decoration: InputDecoration(
+                  labelText: 'Unité *',
+                  icon: (profileOf(ref)?.can('products.edit') ?? false)
+                      ? IconButton(
+                          tooltip: 'Nouvelle unité',
+                          icon: const Icon(Icons.add),
+                          onPressed: _newUnit,
+                        )
+                      : null,
+                ),
                 items: [
                   for (final u in list)
                     DropdownMenuItem(value: u.id, child: Text(u.code)),
@@ -164,4 +185,84 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       ),
     );
   }
+}
+
+class _UnitDialog extends ConsumerStatefulWidget {
+  const _UnitDialog();
+
+  @override
+  ConsumerState<_UnitDialog> createState() => _UnitDialogState();
+}
+
+class _UnitDialogState extends ConsumerState<_UnitDialog> {
+  final _code = TextEditingController();
+  final _name = TextEditingController();
+  bool _decimal = false;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_code.text.trim().isEmpty || _name.text.trim().isEmpty) {
+      setState(() => _error = 'Code et nom obligatoires.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final u = await ref
+          .read(catalogRepositoryProvider)
+          .createUnit(_code.text.trim(), _name.text.trim(), _decimal);
+      if (mounted) Navigator.pop(context, u);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = errorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Nouvelle unité'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _code,
+          decoration: const InputDecoration(labelText: 'Code (ex. m2)'),
+        ),
+        TextField(
+          controller: _name,
+          decoration: InputDecoration(
+            labelText: 'Nom (ex. Mètre carré)',
+            errorText: _error,
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Quantités décimales'),
+          value: _decimal,
+          onChanged: (v) => setState(() => _decimal = v),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(onPressed: _busy ? null : _save, child: const Text('Créer')),
+    ],
+  );
 }

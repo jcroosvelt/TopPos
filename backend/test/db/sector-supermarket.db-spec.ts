@@ -1,5 +1,5 @@
 import { ean13CheckDigit } from '../../src/sectors/supermarket/scale-barcode';
-import { ApiHarness } from './api-harness';
+import { ApiHarness, uniq } from './api-harness';
 import { SectorShop } from './sector-harness';
 
 const label = (first12: string) => `${first12}${ean13CheckDigit(first12)}`;
@@ -100,5 +100,22 @@ describe('Extension supermarché (seule active)', () => {
       priceTiers: [],
     });
     expect(pull.body.sectors.plus).toHaveLength(1);
+
+    // Sans succursale attitrée : l'unique succursale, puis celle de la caisse ouverte.
+    const auto = async () => (await h.get(s.owner, '/sync/pull?limit=500').expect(200)).body;
+    const only = await auto();
+    expect(only.branchId).toBe(s.branchId);
+    expect(only.sectors.aisles).toEqual(pull.body.sectors.aisles);
+    expect(only.balances.length).toBeGreaterThan(0);
+    await h.post(s.owner, '/branches', { code: `B${uniq()}`, name: 'Annexe' }).expect(201);
+    expect((await auto()).branchId).toBe(s.branchId);
+    const session = (await h.get(s.owner, '/cash-sessions/current').expect(200)).body;
+    await h
+      .post(s.owner, `/cash-sessions/${session.id ?? session.session.id}/close`, {
+        countedCash: '100',
+        note: 'fin de test',
+      })
+      .expect(201);
+    expect((await auto()).branchId).toBeNull();
   });
 });

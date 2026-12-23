@@ -142,3 +142,10 @@ Retour arrière : `prisma/rollbacks/20261223000000_customers_purchases_finance.d
 Aucune table : les contraintes `customer_ledger_type_chk`, `customer_ledger_sign_chk` et `customer_ledger_sale_chk` acceptent le
 type `return_credit` (montant négatif, lié à la vente). Retour arrière : `prisma/rollbacks/20261224000000_credit_sale_returns.down.sql`
 (refuse s'il existe des lignes `return_credit`).
+
+## Phase 8 — extensions sectorielles (migration `20270101000000_sector_extensions`)
+Boutique : `variant_options`. Supermarché : `aisles`, `aisle_products`, `scale_formats`, `variant_plus`. Pharmacie : `product_lots`,
+`lot_balances`, `lot_movements` (ajout seul). Restaurant : `dining_tables`, `restaurant_orders`, `restaurant_order_items`,
+`kitchen_tickets`, `restaurant_bills`. Quincaillerie et grossiste : `variant_units`, `price_tiers`. Toutes portent
+`tenant_id`, RLS forcée et FK composites ; isolation testée par `sector-isolation.db-spec.ts`. Invariant : pour un article suivi,
+la somme des lots égale `inventories.quantity`. Retour arrière : `prisma/rollbacks/20270101000000_sector_extensions.down.sql`.

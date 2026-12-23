@@ -91,24 +91,27 @@ class _LotsState extends ConsumerState<_Lots> {
             }),
           ),
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Row(
-            children: [
-              for (final f in _filters.entries)
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.sm),
-                  child: ChoiceChip(
-                    label: Text(f.value),
-                    selected: _status == f.key,
-                    onSelected: (_) => setState(() {
-                      _status = f.key;
-                      _page = 1;
-                    }),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Row(
+              children: [
+                for (final f in _filters.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.sm),
+                    child: ChoiceChip(
+                      label: Text(f.value),
+                      selected: _status == f.key,
+                      onSelected: (_) => setState(() {
+                        _status = f.key;
+                        _page = 1;
+                      }),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
         Expanded(

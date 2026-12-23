@@ -173,3 +173,30 @@ Codes : `branch_forbidden` (403) ; paramètre invalide → 400.
 | `POST /admin/licenses/:id/{activate,renew,suspend,revoke}`, `GET …/events` | cycle de vie et historique ; 409 `active_license_exists` |
 | `GET /admin/audit?installationId=&limit=` | journal d'audit de l'éditeur |
 Erreurs : 401 sans jeton éditeur (un jeton de commerce est refusé), 403 `password_change_required`, 400 `invalid_transition`/`invalid_period`.
+
+## Extensions sectorielles (Phase 8)
+Toute route répond 403 `module_disabled` si l'extension n'est pas au contrat.
+
+| Extension | Route | Permission | Rôle |
+|---|---|---|---|
+| boutique | `GET/POST /boutique/products/:id/matrix` | `products.view` / `products.create` | grille de variantes et stock ; génération |
+| boutique | `PUT /boutique/variants/:id/options` | `products.edit` | caractéristiques d'une variante |
+| supermarket | `GET/POST /supermarket/aisles`, `PATCH …/:id` | `products.view` / `products.edit` | rayons |
+| supermarket | `PUT …/aisles/:id/products`, `DELETE …/products/:productId` | `products.edit` | placement |
+| supermarket | `GET /supermarket/scale`, `PUT …/scale/formats`, `PUT …/variants/:id/plu` | `products.view` / `settings.manage` / `products.edit` | balance |
+| supermarket | `GET /supermarket/scan/:code` | `products.view` | résolution d'un code |
+| pharmacy | `GET /pharmacy/lots`, `GET …/:id/trace` | `inventory.view` | lots, traçabilité |
+| pharmacy | `PATCH /pharmacy/lots/:id` | `inventory.adjust` | blocage, correction de date (motif) |
+| pharmacy | `PUT /pharmacy/products/:id/lot-tracking` | `products.edit` + `inventory.adjust` | suivi par lots |
+| hardware, wholesale | `GET/POST /sale-units`, `PATCH …/:id` | `products.view` / `products.edit` (prix : `products.edit_price`) | conditionnements |
+| hardware | `PUT /hardware/products/:id/measure` | `products.edit` | `length`, `area` ou `null` |
+| wholesale | `GET/PUT /wholesale/variants/:id/tiers` | `products.view` / `products.edit_price` | paliers (prix décroissants) |
+| wholesale | `PUT /wholesale/customers/:id/price-group` | `customers.manage` + `products.edit_price` | `retail` ou `wholesale` |
+| restaurant | `GET/POST /restaurant/tables`, `PATCH …/:id` | `sales.create` / `settings.manage` | tables |
+| restaurant | `GET/POST /restaurant/orders`, `GET …/:id`, `POST …/:id/{items,send,move,cancel,bills}` | `sales.create` | commandes et additions (`Idempotency-Key` sur `bills`) |
+| restaurant | `POST /restaurant/orders/:id/items/:itemId/cancel` | `sales.create` ; `sales.cancel` si déjà envoyé | annulation d'une ligne |
+| restaurant | `GET /restaurant/kitchen`, `PATCH …/:id` | `kitchen.manage` | bons de cuisine |
+
+- Vente : `lines[]` accepte `saleUnitId` ou `cut {length, width?, pieces}` ; `quantity` reste en unité de base.
+- Articles suivis par lots : `lots [{lotNumber, expiryDate, quantity}]` obligatoire sur les entrées (mouvements, achats, réception d'un bon
+  de commande avec `variantId`), `lotId` facultatif sur les sorties. `trackLots` figure sur les soldes, achats et bons de commande.

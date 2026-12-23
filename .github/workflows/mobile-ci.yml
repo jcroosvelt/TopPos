@@ -41,7 +41,7 @@ jobs:
       - name: Tests unitaires et de widgets
         run: flutter test
       - name: Build Web de vérification
-        run: flutter build web --release --dart-define=API_BASE_URL=https://api.example.invalid/api/v1
+        run: flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://api.example.invalid/api/v1
 
   android:
     runs-on: ubuntu-latest

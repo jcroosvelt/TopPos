@@ -1,10 +1,9 @@
 # Déploiement
 
-> Statut : **base Neon créée et migrée (2026-12-17)** ; API Vercel et Web **non déployées**.
+> Statut : **base Neon à jour (16 migrations, 2026-12-23)** ; API Vercel et Web **non déployées**.
 > Projet Neon `toppos` (`still-math-18682079`, aws-us-east-1, PostgreSQL 16, branche `main` par défaut).
-> Les 4 migrations Phase 0–2 y sont appliquées et enregistrées dans `_prisma_migrations`
-> (appliquées via l'outil Neon faute d'accès réseau PostgreSQL depuis la session ; `prisma migrate deploy`
-> les verra comme déjà appliquées). Rôle `toppos_app` créé **sans mot de passe** (connexion impossible
+> Les 16 migrations (Phases 0 à 8) y sont appliquées et enregistrées dans `_prisma_migrations`. Si le port 5432 est fermé :
+> `DIRECT_URL='<url propriétaire>' npm run migrate:neon-https` (HTTPS), compatible avec `prisma migrate deploy`. Rôle `toppos_app` créé **sans mot de passe** (connexion impossible
 > tant qu'il n'est pas défini) : le définir dans la console Neon (Roles → Reset password), puis construire
 > `DATABASE_URL` avec l'hôte pooler. Aucun secret n'est versionné ni consigné ici. Aucune entreprise
 > provisionnée pour l'instant.
@@ -56,7 +55,8 @@ Pas d'inscription publique. Avec `DATABASE_URL` (rôle `toppos_app`) et `JWT_SEC
 ```bash
 cd backend
 npm run provision:tenant -- --slug demo --name "Demo SARL" --currency HTG \
-  --owner-email patron@exemple.com --owner-name "Jean Patron"
+  --owner-email patron@exemple.com --owner-name "Jean Patron" \
+  --sectors pharmacy,wholesale      # facultatif : extensions au contrat
 ```
 Le mot de passe temporaire est affiché **une seule fois** : le transmettre par un canal sûr ; le
 propriétaire devra le changer à la première connexion. Génération d'un secret : `openssl rand -base64 48`.
@@ -119,5 +119,5 @@ TEST_DATABASE_ADMIN_URL=postgresql://<superuser>:<pwd>@localhost:5432/postgres n
 
 # Flutter
 cd mobile && flutter pub get && flutter analyze && flutter test
-flutter build web --release --dart-define=API_BASE_URL=https://<api>/api/v1
+flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://<api>/api/v1
 ```

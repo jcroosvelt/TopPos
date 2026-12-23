@@ -9,7 +9,7 @@
   },
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.build.json",
-    "start:dev": "tsx watch src/main.ts",
+    "start:dev": "npm run -s build && (tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch dist/src/main.js)",
     "start": "node dist/src/main.js",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -24,8 +24,8 @@
     "migrate:neon-https": "tsx scripts/migrate-neon-https.ts",
     "migrate:dev": "prisma migrate dev",
     "smoke:dist": "node scripts/smoke-dist.js",
-    "provision:tenant": "tsx scripts/provision-tenant.ts",
-    "platform:create-admin": "tsx scripts/create-platform-admin.ts"
+    "provision:tenant": "npm run -s build && node dist/src/cli/provision-tenant.js",
+    "platform:create-admin": "npm run -s build && node dist/src/cli/create-platform-admin.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",

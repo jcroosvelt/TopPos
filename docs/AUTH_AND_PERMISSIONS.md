@@ -45,6 +45,9 @@ catalogue exécutable est `backend/src/access/catalog.ts` (vérifié contre la b
 Le **crédit** (`sales.credit`) et les **remises** (`sales.discount`) ne sont pas donnés au caissier. Les rôles sont modifiables
 par l'entreprise (sauf Propriétaire) ; l'interface masque les entrées de menu sans permission, mais **le serveur reste l'autorité**.
 
+`kitchen.manage` ouvre l'écran de cuisine (extension restaurant). Les permissions des autres extensions sont dans
+[API_REFERENCE](API_REFERENCE.md#extensions-sectorielles-phase-8).
+
 ## Super administrateur éditeur
 Réservé à l'éditeur, jamais attribuable dans une entreprise (ADR-016). Comptes dans `platform_admins`, créés **uniquement** par
 `npm run platform:create-admin` (mot de passe temporaire affiché une fois, changement obligatoire). Connexion `POST /admin/auth/login`,

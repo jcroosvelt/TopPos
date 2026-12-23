@@ -97,12 +97,15 @@ class _TicketsState extends ConsumerState<_Tickets> {
                     : const Center(child: CircularProgressIndicator()))
               : list.isEmpty
               ? const Center(child: Text('Rien à préparer.'))
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Wrap(
-                    spacing: AppSpacing.md,
-                    runSpacing: AppSpacing.md,
-                    children: [for (final t in list) _ticket(t)],
+              : Align(
+                  alignment: Alignment.topLeft,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: Wrap(
+                      spacing: AppSpacing.md,
+                      runSpacing: AppSpacing.md,
+                      children: [for (final t in list) _ticket(t)],
+                    ),
                   ),
                 ),
         ),

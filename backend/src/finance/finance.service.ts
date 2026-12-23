@@ -10,7 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { dec } from '../common/decimal';
 import { pageArgs, PageQuery } from '../common/pagination';
-import { LINES_OF_SALE } from '../common/sql';
+import { LINES_OF_SALE, SALE_OF_RETURN_LINE } from '../common/sql';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { money, parseAmount } from '../sales/money';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
@@ -447,10 +447,8 @@ export class FinanceService {
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
       const returnedNet = await one(tx.$queryRaw<Row[]>`
         SELECT COALESCE(SUM(r.amount * l.net_amount / NULLIF(l.line_total, 0)), 0) AS v
-        FROM sale_return_lines r
-        JOIN sale_lines l ON l.tenant_id = r.tenant_id AND l.id = r.sale_line_id
-        JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
-        WHERE s.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
+        FROM sale_return_lines r ${SALE_OF_RETURN_LINE}
+        WHERE r.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
           AND s.occurred_at >= ${from} AND s.occurred_at < ${to}
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
       const cogsSold = await one(tx.$queryRaw<Row[]>`
@@ -461,10 +459,8 @@ export class FinanceService {
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
       const cogsReturned = await one(tx.$queryRaw<Row[]>`
         SELECT COALESCE(SUM(l.cost_price * r.quantity), 0) AS v
-        FROM sale_return_lines r
-        JOIN sale_lines l ON l.tenant_id = r.tenant_id AND l.id = r.sale_line_id
-        JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
-        WHERE s.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
+        FROM sale_return_lines r ${SALE_OF_RETURN_LINE}
+        WHERE r.tenant_id = ${tenantId}::uuid AND s.status = 'completed'
           AND s.occurred_at >= ${from} AND s.occurred_at < ${to}
           AND (${branchId}::uuid IS NULL OR s.branch_id = ${branchId}::uuid)`);
       const expenses = await one(tx.$queryRaw<Row[]>`

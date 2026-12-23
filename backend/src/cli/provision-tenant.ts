@@ -7,9 +7,9 @@
  * affiché une seule fois : le transmettre par un canal sûr ; il devra être changé à la 1re connexion.
  */
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../src/app.module';
-import { SECTOR_MODULE_CODES, SectorModule } from '../src/licensing/modules';
-import { ProvisioningService } from '../src/provisioning/provisioning.service';
+import { AppModule } from '../app.module';
+import { SECTOR_MODULE_CODES, SectorModule } from '../licensing/modules';
+import { ProvisioningService } from '../provisioning/provisioning.service';
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);

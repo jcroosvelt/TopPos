@@ -15,6 +15,15 @@ class CatalogRepository {
     ];
   }
 
+  Future<UnitRef> createUnit(String code, String name, bool decimal) async =>
+      UnitRef.fromJson(
+        (await _api.send(
+          'POST',
+          '/units',
+          body: {'code': code, 'name': name, 'allowDecimal': decimal},
+        ))!,
+      );
+
   Future<List<Branch>> branches() async {
     final j = await _api.send('GET', '/branches');
     return [

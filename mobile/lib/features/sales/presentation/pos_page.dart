@@ -1020,8 +1020,10 @@ class _CartTile extends ConsumerWidget {
   );
 
   String _priceText() {
-    if (line.unit != null) return '${line.packPrice} × ${line.detail}';
-    final base = '${line.effectivePrice} × ${line.quantity}';
+    if (line.unit != null) {
+      return '${showPrice(line.packPrice!)} × ${line.detail}';
+    }
+    final base = '${showPrice(line.effectivePrice)} × ${line.quantity}';
     return line.cut == null ? base : '${line.detail} = $base';
   }
 }

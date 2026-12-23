@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:toppos/app/app.dart';
 import 'package:toppos/core/auth/token_store.dart';
 import 'package:toppos/core/config/app_config.dart';
+import 'package:toppos/core/format/amount.dart';
 import 'package:toppos/features/auth/presentation/auth_controller.dart';
 import 'package:toppos/features/sectors/presentation/kitchen_page.dart';
 import 'package:toppos/features/system_status/presentation/system_status_providers.dart';
@@ -595,5 +596,221 @@ void main() {
     await tester.tap(find.text('Ajouter'));
     await tester.pumpAndSettle();
     expect(body(fake, 'PUT', '/tiers')['tiers'], hasLength(2));
+  });
+
+  testWidgets('nouveau produit : créer une unité et la choisir aussitôt', (
+    tester,
+  ) async {
+    final units = <Map<String, dynamic>>[
+      {'id': 'u1', 'code': 'pce', 'name': 'Pièce', 'allowDecimal': false},
+    ];
+    final fake = api(
+      const ['hardware'],
+      const ['products.view', 'products.create', 'products.edit'],
+      (r, path) {
+        if (path != '/units') return null;
+        if (r.method == 'GET') return jsonResponse(200, units);
+        units.add({...jsonDecode(r.body) as Map<String, dynamic>, 'id': 'u2'});
+        return jsonResponse(201, units.last);
+      },
+    );
+    await open(tester, fake, '/products/new');
+    await tester.tap(find.byTooltip('Nouvelle unité'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Code (ex. m2)'),
+      'm2',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nom (ex. Mètre carré)'),
+      'Mètre carré',
+    );
+    await tester.tap(find.byType(Switch).last);
+    await tester.tap(find.text('Créer'));
+    await tester.pumpAndSettle();
+    expect(body(fake, 'POST', '/units'), {
+      'code': 'm2',
+      'name': 'Mètre carré',
+      'allowDecimal': true,
+    });
+    expect(find.text('m2'), findsOneWidget);
+  });
+
+  test('prix affiché : décimales utiles seulement', () {
+    expect(showPrice('270.0000'), '270.00');
+    expect(showPrice('8.3333'), '8.3333');
+    expect(showPrice('0.0150'), '0.015');
+    expect(showPrice('12'), '12.00');
+  });
+
+  testWidgets('bon de commande : les lots sont demandés à la réception', (
+    tester,
+  ) async {
+    final fake = api(const ['pharmacy'], const ['purchases.manage'], (r, path) {
+      if (path == '/purchase-orders') {
+        return jsonResponse(200, {
+          'items': [
+            {
+              'id': 'o1',
+              'number': 'BC-1',
+              'status': 'ordered',
+              'supplier': {'id': 's1', 'name': 'Labo'},
+              'total': '50.0000',
+              'items': [
+                {
+                  'variantId': 'v1',
+                  'productName': 'Paracétamol',
+                  'quantity': '10.000',
+                  'trackLots': true,
+                },
+              ],
+            },
+          ],
+        });
+      }
+      if (path == '/purchase-orders/o1/receive') {
+        return jsonResponse(201, {'id': 'o1'});
+      }
+      return null;
+    });
+    await open(tester, fake, '/purchase-orders');
+    await tester.tap(find.text('Réceptionner'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Autre lot'));
+    await tester.pumpAndSettle();
+    for (final (i, n, d, q) in const [
+      (0, 'A', '2028-01-31', '4'),
+      (1, 'B', '2028-06-30', '5'),
+    ]) {
+      await tester.enterText(
+        find.widgetWithText(TextField, 'N° de lot').at(i),
+        n,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Péremption').at(i),
+        d,
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Qté').at(i), q);
+    }
+    await tester.tap(find.text('Réceptionner').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('somme des lots (9) diffère'), findsOneWidget);
+    expect(fake.count('POST', '/receive'), 0);
+    await tester.enterText(find.widgetWithText(TextField, 'Qté').at(1), '6');
+    await tester.tap(find.text('Réceptionner').last);
+    await tester.pumpAndSettle();
+    final lots = body(fake, 'POST', '/receive')['lots'] as List;
+    expect(lots, hasLength(2));
+    expect(lots.last, {
+      'variantId': 'v1',
+      'lotNumber': 'B',
+      'expiryDate': '2028-06-30',
+      'quantity': '6',
+    });
+  });
+
+  testWidgets('client : passage au tarif de gros', (tester) async {
+    var group = 'retail';
+    final fake = api(
+      const ['wholesale'],
+      const ['customers.view', 'customers.manage', 'products.edit_price'],
+      (r, path) {
+        if (path == '/customers/c1') {
+          return jsonResponse(200, {
+            'id': 'c1',
+            'code': 'C1',
+            'name': 'Marie',
+            'phone': null,
+            'isActive': true,
+            'creditLimit': '0.0000',
+            'balance': '0.0000',
+            'availableCredit': '0.0000',
+            'priceGroup': group,
+          });
+        }
+        if (path == '/customers/c1/statement') {
+          return jsonResponse(200, {'items': <Object>[], 'total': 0});
+        }
+        if (path == '/wholesale/customers/c1/price-group') {
+          group =
+              (jsonDecode(r.body) as Map<String, dynamic>)['priceGroup']
+                  as String;
+          return jsonResponse(200, {'id': 'c1', 'priceGroup': group});
+        }
+        return null;
+      },
+    );
+    await open(tester, fake, '/customers/c1');
+    final toggle = find.widgetWithText(SwitchListTile, 'Tarif de gros');
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(group, 'wholesale');
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+  });
+
+  testWidgets('caisse : étiquette de balance scannée, filtre par rayon', (
+    tester,
+  ) async {
+    final savon = FakeSyncServer.savon();
+    final tomate = {
+      ...FakeSyncServer.savon(id: 'p2', v: 'v2'),
+      'name': 'Tomates',
+      'unit': {'id': 'u2', 'code': 'kg', 'allowDecimal': true},
+    };
+    ((tomate['variants'] as List).first as Map<String, dynamic>)
+      ..['sku'] = 'TOM'
+      ..['barcodes'] = <Object>[];
+    final server = FakeSyncServer(products: [savon, tomate]);
+    final fake = api(
+      const ['supermarket'],
+      const ['sales.create', 'products.view'],
+      (r, path) {
+        if (path == '/sync/pull') {
+          final j = jsonDecode(server.handle(r).body) as Map<String, dynamic>;
+          j['sectors'] = {
+            'modules': ['supermarket'],
+            'saleUnits': <Object>[],
+            'priceTiers': <Object>[],
+            'scaleFormats': [
+              {'prefix': '21', 'decimals': 3},
+            ],
+            'plus': [
+              {'code': '00042', 'variantId': 'v2'},
+            ],
+            'aisles': [
+              {
+                'id': 'a1',
+                'code': 'B2',
+                'name': 'Frais',
+                'productIds': ['p2'],
+              },
+            ],
+          };
+          return jsonResponse(200, j);
+        }
+        if (path == '/cash-sessions/current') {
+          return jsonResponse(200, {
+            'session': {
+              'id': 'cs1',
+              'branchId': 'br1',
+              'status': 'open',
+              'openingFloat': '0.00',
+            },
+          });
+        }
+        return null;
+      },
+    );
+    await open(tester, fake, '/pos');
+    await tester.enterText(find.byType(TextField).first, '2100042012349');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('1.234'), findsOneWidget);
+    expect(find.text('Savon'), findsOneWidget);
+    await tester.tap(find.text('B2 · Frais'));
+    await tester.pumpAndSettle();
+    expect(find.text('Savon'), findsNothing);
+    expect(find.text('Tomates'), findsWidgets);
   });
 }

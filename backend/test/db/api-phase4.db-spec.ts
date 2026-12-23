@@ -361,7 +361,7 @@ describe('API Phase 4 — synchronisation hors ligne (PostgreSQL réel, RLS acti
       const p = await product('99.00', '3');
       const res = await h.get(g.token, '/sync/pull?limit=500').expect(200);
       expect(JSON.stringify(res.body)).not.toContain(p.productId);
-      expect(res.body.balances).toBeNull(); // propriétaire sans succursale fixe : pas de soldes sans branchId
+      expect(res.body.balances).toEqual([]); // sa propre succursale (l'unique), encore sans stock
     });
   });
 });

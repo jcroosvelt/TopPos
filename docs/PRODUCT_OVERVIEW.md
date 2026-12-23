@@ -6,7 +6,7 @@ dispose d'une installation privée créée par l'éditeur ; il n'y a pas d'inscr
 
 Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](../MASTERPROMPT_TOPPOS.md).
 
-## Ce que le produit fait aujourd'hui (Phases 0 à 6)
+## Ce que le produit fait aujourd'hui (Phases 0 à 8)
 | Domaine | Fonctions |
 |---|---|
 | Entreprises et accès | isolation multi-entreprises (RLS), employés, rôles et permissions, appareils, journal d'audit |
@@ -14,11 +14,12 @@ Spécification de référence : [`MASTERPROMPT_TOPPOS.md`](../MASTERPROMPT_TOPPO
 | Caisse et ventes | sessions de caisse, panier, taxes, remises, paiements multiples, reçus (impression PDF), retours, annulations |
 | Hors ligne | ventes enregistrées localement, file d'opérations, synchronisation idempotente, reprise après coupure |
 | Clients et finances | clients, vente à crédit, règlements, achats, dettes fournisseurs, dépenses, comptes de trésorerie |
+| Extensions (selon contrat) | boutique, supermarché, restaurant, pharmacie, quincaillerie, grossiste |
+| Administration éditeur | clients, installations, licences, modules, support (`/admin`) |
 | Rapports | tableau de bord, rapports détaillés, export CSV, alertes, paramètres |
 
 ## Ce qui n'existe pas encore
-Paiement mobile réel (nécessite un prestataire et ses identifiants),
-interfaces Flutter des compléments backend (retours fournisseurs, bons de commande, transferts, fidélité, taux de change, exports), extensions sectorielles. Voir les limites de chaque ADR et `CHANGELOG.md`.
+Paiement mobile réel (nécessite un prestataire et ses identifiants), saisie en devise étrangère à la caisse, extension hôtel. Voir les limites de chaque ADR et `CHANGELOG.md`.
 
 ## Où lire quoi
 [ARCHITECTURE](ARCHITECTURE.md) · [AUTH_AND_PERMISSIONS](AUTH_AND_PERMISSIONS.md) · [BUSINESS_RULES](BUSINESS_RULES.md) ·
