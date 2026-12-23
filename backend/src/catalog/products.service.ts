@@ -56,6 +56,8 @@ function presentProduct(p: ProductRow) {
     unit: { id: p.unit.id, code: p.unit.code, allowDecimal: p.unit.allowDecimal },
     imageUrl: p.imageUrl,
     trackStock: p.trackStock,
+    trackLots: p.trackLots,
+    measureKind: p.measureKind,
     taxRate: p.taxRate.toFixed(4),
     isActive: p.isActive,
     version: p.version,
@@ -231,6 +233,12 @@ export class ProductsService {
     return this.prisma.withTenant(auth.tenantId, async (tx) => {
       const before = await tx.product.findFirst({ where: { id, tenantId: auth.tenantId } });
       if (!before) throw new NotFoundException('Produit introuvable');
+      if (dto.trackStock === false && before.trackLots) {
+        throw conflict('lots_tracked', 'Retirez le suivi par lots avant le suivi de stock.');
+      }
+      if (dto.unitId !== undefined && dto.unitId !== before.unitId) {
+        await this.assertUnitChange(tx, before, dto.unitId);
+      }
       await this.assertReferences(tx, auth.tenantId, dto);
       const r = await tx.product.updateMany({
         where: { id, tenantId: auth.tenantId, version: dto.version },
@@ -342,6 +350,7 @@ export class ProductsService {
           where: { id: variantId, tenantId: auth.tenantId },
         });
         if (!variant) throw new NotFoundException('Article introuvable');
+        await this.assertNotSaleUnitCode(tx, auth.tenantId, dto.code);
         const barcode = await tx.barcode.create({
           data: { tenantId: auth.tenantId, variantId, code: dto.code },
         });
@@ -418,9 +427,36 @@ export class ProductsService {
       },
     });
     for (const code of v.barcodes ?? []) {
+      await this.assertNotSaleUnitCode(tx, tenantId, code);
       await tx.barcode.create({ data: { tenantId, variantId: variant.id, code } });
     }
     return variant.id;
+  }
+
+  /** Un code déjà porté par un conditionnement (« boîte de 100 ») ne peut pas désigner l'article. */
+  private async assertNotSaleUnitCode(tx: TenantTransaction, tenantId: string, code: string) {
+    if (await tx.variantUnit.findFirst({ where: { tenantId, barcode: code } })) {
+      throw conflict('barcode_taken', 'Ce code-barres existe déjà (conditionnement).');
+    }
+  }
+
+  /** La vente au poids ou à la dimension exige une unité décimale. */
+  private async assertUnitChange(
+    tx: TenantTransaction,
+    product: { id: string; tenantId: string; measureKind: string | null },
+    unitId: string,
+  ) {
+    const unit = await tx.unit.findFirst({ where: { id: unitId, tenantId: product.tenantId } });
+    if (!unit || unit.allowDecimal) return;
+    const weighed = await tx.variantPlu.count({
+      where: { tenantId: product.tenantId, variant: { productId: product.id } },
+    });
+    if (product.measureKind !== null || weighed > 0) {
+      throw conflict(
+        'decimal_unit_required',
+        'Article vendu au poids ou à la dimension : une unité décimale est requise.',
+      );
+    }
   }
 
   /** Les identifiants référencés doivent appartenir à CE tenant (sinon 404, jamais de fuite). */

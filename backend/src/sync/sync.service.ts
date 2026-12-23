@@ -13,6 +13,7 @@ import { moneyOut, qtyOut } from '../common/decimal';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSaleDto } from '../sales/dto/sales.dto';
 import { SalesService } from '../sales/sales.service';
+import { SectorDataService } from '../sectors/sector-data.service';
 import { SyncOperationDto, SyncPullQuery, SyncPushDto } from './dto/sync.dto';
 
 export type OperationOutcome = 'synced' | 'needs_review' | 'failed' | 'retry';
@@ -52,6 +53,7 @@ export class SyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sales: SalesService,
+    private readonly sectors: SectorDataService,
   ) {}
 
   // ───────────── Envoi des opérations de l'appareil ─────────────
@@ -222,6 +224,8 @@ export class SyncService {
           categoryId: p.categoryId,
           unit: { id: p.unit.id, code: p.unit.code, allowDecimal: p.unit.allowDecimal },
           trackStock: p.trackStock,
+          trackLots: p.trackLots,
+          measureKind: p.measureKind,
           taxRate: p.taxRate.toFixed(4),
           isActive: p.isActive,
           variants: p.variants.map((v) => ({
@@ -250,6 +254,8 @@ export class SyncService {
           : null,
         business: { name: business.tradeName ?? business.name, currency: business.baseCurrency },
         branch: branch ? { id: branch.id, name: branch.name } : null,
+        // Réglages des extensions actives (jeu complet à chaque fois) ; null sans extension.
+        sectors: await this.sectors.posData(tx, auth.tenantId, branchId),
         branchId,
         cursor: cursor.toISOString(),
         hasMore,

@@ -37,6 +37,9 @@ describe('Migrations versionnées', () => {
 
       // Retours arrière dans l'ordre inverse des migrations.
       for (const name of [
+        '20270101000000_sector_extensions',
+        '20261231000000_platform_admin_mfa',
+        '20261230000000_platform_admin',
         '20261229000000_multi_currency_purchases_expenses',
         '20261228000000_multi_currency',
         '20261227000000_loyalty',

@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/bootstrap';
 import { parseEnv } from '../../src/config/env';
+import type { SectorModule } from '../../src/licensing/modules';
 import { ProvisioningService } from '../../src/provisioning/provisioning.service';
 import { dbState } from './helpers';
 
@@ -58,7 +59,7 @@ export class ApiHarness {
       .send({ tenant: t.slug, email: t.email, password, ...(device ? { device } : {}) });
   }
 
-  async provision(label: string): Promise<Tenant> {
+  async provision(label: string, sectors: SectorModule[] = []): Promise<Tenant> {
     const slug = `${label}-${uniq()}`;
     const email = `owner-${uniq()}@${label}.test`;
     const r = await this.provisioning.provisionTenant({
@@ -67,6 +68,7 @@ export class ApiHarness {
       baseCurrency: 'HTG',
       ownerEmail: email,
       ownerFullName: `Patron ${label}`,
+      sectors,
     });
     return { tenantId: r.tenantId, slug, email, tempPassword: r.temporaryPassword };
   }

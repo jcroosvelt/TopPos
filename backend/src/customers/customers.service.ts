@@ -47,6 +47,7 @@ export class CustomersService {
       address: c.address,
       notes: c.notes,
       creditLimit: money(c.creditLimit),
+      priceGroup: c.priceGroup,
       /** Solde dû par le client (négatif = avance en sa faveur). */
       balance: money(balance),
       availableCredit: money(available.lt(0) ? dec(0) : available),

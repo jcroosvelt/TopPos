@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { SYSTEM_ROLES } from '../access/catalog';
 import { AuditService } from '../audit/audit.service';
 import { PasswordService } from '../auth/password.service';
-import { OPTIONAL_MODULE_CODES } from '../licensing/modules';
+import { GENERAL_MODULE_CODES, SectorModule } from '../licensing/modules';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface ProvisionTenantInput {
@@ -21,12 +21,14 @@ export interface ProvisionTenantInput {
   environment?: 'development' | 'staging' | 'production';
   /**
    * Activation immédiate (script `provision:tenant`) : installation active + licence active de
-   * `licenseDays` jours avec tous les modules. `false` (API d'administration) : installation
+   * `licenseDays` jours avec les modules généraux et les `sectors` demandés. `false` (API d'administration) : installation
    * « planifiée », sans licence ; l'éditeur la configure et l'active ensuite.
    */
   activate?: boolean;
   licenseDays?: number;
   modules?: string[];
+  /** Extensions sectorielles activées avec l'installation (aucune par défaut). */
+  sectors?: SectorModule[];
 }
 
 export interface ProvisionTenantResult {
@@ -166,7 +168,9 @@ export class ProvisioningService {
             status: activate ? 'active' : 'planned',
           },
         });
-        const modules = activate ? OPTIONAL_MODULE_CODES : (input.modules ?? []);
+        const modules = activate
+          ? [...GENERAL_MODULE_CODES, ...(input.sectors ?? [])]
+          : (input.modules ?? []);
         if (modules.length > 0) {
           await tx.installationModule.createMany({
             data: modules.map((moduleCode) => ({ installationId: installation.id, moduleCode })),

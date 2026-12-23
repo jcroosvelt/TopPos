@@ -14,6 +14,8 @@ import { ExchangeRatesModule } from './exchange-rates/exchange-rates.module';
 import { ModuleGuard } from './licensing/module.guard';
 import { LicensingModule } from './licensing/licensing.module';
 import { LoyaltyModule } from './loyalty/loyalty.module';
+import { SectorPricingModule } from './sectors/pricing/sector-pricing.module';
+import { SectorsModule } from './sectors/sectors.module';
 import { ReportsModule } from './reports/reports.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { SyncModule } from './sync/sync.module';
@@ -46,6 +48,7 @@ export class AppModule {
         BranchesModule,
         BusinessModule,
         DevicesModule,
+        SectorPricingModule,
         CatalogModule,
         StockModule,
         SalesModule,
@@ -55,6 +58,7 @@ export class AppModule {
         ExchangeRatesModule,
         ReportsModule,
         PurchasesModule,
+        SectorsModule,
         SyncModule,
         ProvisioningModule,
         PlatformModule,

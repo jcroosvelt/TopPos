@@ -11,6 +11,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -30,13 +31,24 @@ export enum PaymentKindDto {
   other = 'other',
 }
 
+/** Découpe (extension quincaillerie) : `quantity` = longueur × largeur éventuelle × pièces. */
+export class CutDto {
+  @IsQuantity() length!: string;
+  @IsOptional() @IsQuantity() width?: string;
+  @IsInt() @Min(1) @Max(10000) pieces!: number;
+}
+
 export class SaleLineDto {
   @IsUUID() variantId!: string;
+  /** Toujours en unité de base, y compris pour un conditionnement ou une découpe. */
   @IsQuantity() quantity!: string;
   @IsOptional() @IsEnum(PriceTier) priceTier?: PriceTier;
   /** Remise en montant sur la ligne (exige `sales.discount`). Exclusive avec `discountPercent`. */
   @IsOptional() @IsMoney() discountAmount?: string;
   @IsOptional() @IsRate() discountPercent?: string;
+  /** Conditionnement vendu (extensions quincaillerie et grossiste). */
+  @IsOptional() @IsUUID() saleUnitId?: string;
+  @IsOptional() @ValidateNested() @Type(() => CutDto) cut?: CutDto;
 }
 
 export class SalePaymentDto {

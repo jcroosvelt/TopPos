@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IsMoney, IsQuantity } from '../../common/decimal';
+import { IsLotList, ISO_DATE, LOT_NUMBER, LotEntryDto } from '../../stock/dto/lots.dto';
 import { PageQuery } from '../../common/pagination';
 
 export class PurchaseItemDto {
@@ -19,6 +20,8 @@ export class PurchaseItemDto {
   @IsQuantity() quantity!: string;
   /** Coût unitaire d'achat (≥ 0). */
   @IsMoney() unitCost!: string;
+  /** Lots reçus (obligatoires si l'article est suivi par lots) ; leur somme égale la quantité. */
+  @IsOptional() @IsLotList() lots?: LotEntryDto[];
 }
 
 export class PurchasePaymentDto {
@@ -56,6 +59,8 @@ export class CreatePurchaseDto {
 export class PurchaseReturnItemDto {
   @IsUUID() variantId!: string;
   @IsQuantity() quantity!: string;
+  /** Lot rendu ; à défaut, les lots reçus par cet achat, puis le premier périmé. */
+  @IsOptional() @IsUUID() lotId?: string;
 }
 
 /** Retour de marchandises au fournisseur (partiel). */
@@ -107,6 +112,13 @@ export class CreatePurchaseOrderDto {
   items!: PurchaseItemDto[];
 }
 
+export class ReceivedLotDto {
+  @IsUUID() variantId!: string;
+  @Matches(LOT_NUMBER, { message: 'Numéro de lot invalide' }) lotNumber!: string;
+  @Matches(ISO_DATE, { message: 'Date de péremption invalide (AAAA-MM-JJ)' }) expiryDate!: string;
+  @IsQuantity() quantity!: string;
+}
+
 /** Réception d'un bon de commande : devient un achat (stock, dette, paiements éventuels). */
 export class ReceivePurchaseOrderDto {
   @IsOptional() @IsString() @Length(1, 80) invoiceRef?: string;
@@ -118,6 +130,14 @@ export class ReceivePurchaseOrderDto {
   @ValidateNested({ each: true })
   @Type(() => PurchasePaymentDto)
   payments?: PurchasePaymentDto[];
+
+  /** Lots reçus, pour les articles suivis par lots. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => ReceivedLotDto)
+  lots?: ReceivedLotDto[];
 
   @IsOptional() @IsBoolean() updateCostPrice?: boolean;
 }

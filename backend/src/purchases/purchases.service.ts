@@ -299,6 +299,7 @@ export class PurchasesService {
       },
     });
 
+    const lotsOf = new Map(dto.items.map((i) => [i.variantId, i.lots]));
     // ── Stock : entrée par ligne suivie (ordre stable), coût unitaire de l'achat ──
     const tracked = lines
       .filter((l) => byId.get(l.variantId)!.product.trackStock)
@@ -311,6 +312,7 @@ export class PurchasesService {
         delta: l.qty,
         unitCost: l.unitCost,
         reference: number,
+        lots: { lots: lotsOf.get(l.variantId) },
         reason: null,
       });
     }
@@ -546,7 +548,7 @@ export class PurchasesService {
     reason: string,
     refundAccountId: string | undefined,
     isVoid: boolean,
-    requested: Array<{ variantId: string; quantity: string }> | null,
+    requested: Array<{ variantId: string; quantity: string; lotId?: string }> | null,
   ) {
     const run = () =>
       this.prisma.withTenant(auth.tenantId, (tx) =>
@@ -577,7 +579,7 @@ export class PurchasesService {
     reason: string,
     refundAccountId: string | undefined,
     isVoid: boolean,
-    requested: Array<{ variantId: string; quantity: string }> | null,
+    requested: Array<{ variantId: string; quantity: string; lotId?: string }> | null,
   ) {
     const tenantId = auth.tenantId;
     if (reason.length === 0) throw fail('reason_required', 'Le motif est obligatoire.');
@@ -620,7 +622,7 @@ export class PurchasesService {
         remaining.set(it.variantId, (remaining.get(it.variantId) ?? dec(0)).minus(it.quantity));
       }
     }
-    const wanted: Array<{ variantId: string; qty: Prisma.Decimal }> = [];
+    const wanted: Array<{ variantId: string; qty: Prisma.Decimal; lotId?: string }> = [];
     if (isVoid) {
       for (const [variantId, qty] of remaining) if (qty.gt(0)) wanted.push({ variantId, qty });
       if (wanted.length === 0) {
@@ -643,7 +645,7 @@ export class PurchasesService {
             `Quantité retournée (${qtyOut(qty)}) supérieure au restant (${qtyOut(left)}).`,
           );
         }
-        wanted.push({ variantId: it.variantId, qty });
+        wanted.push({ variantId: it.variantId, qty, lotId: it.lotId });
       }
     }
 
@@ -760,6 +762,7 @@ export class PurchasesService {
         unitCost: l.cost,
         reference: number,
         reason,
+        lots: { lotId: l.lotId, purchaseNumber: purchase.number },
       });
     }
 

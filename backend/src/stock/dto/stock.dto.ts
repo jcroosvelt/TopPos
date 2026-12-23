@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import { PageQuery } from '../../common/pagination';
 import { IsMoney, IsQuantity } from '../../common/decimal';
+import { IsLotList, LotEntryDto } from './lots.dto';
 
 /** Types de mouvements saisissables à la main (`count_correction` n'est produit que par un inventaire). */
 export enum ManualMovementType {
@@ -45,6 +46,11 @@ export class CreateMovementDto {
   /** Motif : obligatoire pour ajustement, perte et casse. */
   @IsOptional() @IsString() @Length(1, 300) reason?: string;
   @IsOptional() @IsString() @Length(1, 100) reference?: string;
+
+  /** Lots d'une entrée (obligatoires si l'article est suivi par lots). */
+  @IsOptional() @IsLotList() lots?: LotEntryDto[];
+  /** Lot précis d'une sortie ; à défaut, premier périmé premier sorti. */
+  @IsOptional() @IsUUID() lotId?: string;
 }
 
 export class MovementListQuery extends PageQuery {

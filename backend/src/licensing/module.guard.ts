@@ -16,15 +16,15 @@ export class ModuleGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const module = this.reflector.getAllAndOverride<OptionalModule | undefined>(
+    const modules = this.reflector.getAllAndOverride<OptionalModule[] | undefined>(
       REQUIRE_MODULE_KEY,
       [context.getHandler(), context.getClass()],
     );
-    if (!module) return true;
+    if (!modules?.length) return true;
     const auth = context.switchToHttp().getRequest<Request>().auth;
     if (!auth) return true; // route publique : aucune installation à contrôler
     await this.prisma.withTenant(auth.tenantId, (tx) =>
-      this.licenses.assertModule(tx, auth.tenantId, module),
+      this.licenses.assertAnyModule(tx, auth.tenantId, modules),
     );
     return true;
   }

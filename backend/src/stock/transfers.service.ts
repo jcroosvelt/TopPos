@@ -168,7 +168,7 @@ export class TransfersService {
     // Ordre stable (anti-interblocage) : sortie puis entrée, article par article.
     for (const l of [...lines].sort((a, b) => a.variantId.localeCompare(b.variantId))) {
       const cost = byId.get(l.variantId)!.costPrice;
-      await this.stock.applyMovement(tx, auth, {
+      const out = await this.stock.applyMovement(tx, auth, {
         branchId: from.id,
         variantId: l.variantId,
         type: 'transfer_out',
@@ -182,6 +182,7 @@ export class TransfersService {
         variantId: l.variantId,
         type: 'transfer_in',
         delta: l.qty,
+        lots: { mirrorOf: out.id },
         unitCost: cost,
         reference: number,
         reason: null,

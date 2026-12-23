@@ -321,6 +321,13 @@ export class PurchaseOrdersService {
             'Seul un bon « commandé » peut être reçu (envoyez-le d’abord).',
           );
         }
+        const lotsOf = (variantId: string) => {
+          const lots = (dto.lots ?? []).filter((l) => l.variantId === variantId);
+          return lots.length > 0 ? lots : undefined;
+        };
+        if (dto.lots?.some((l) => !o.items.some((i) => i.variantId === l.variantId))) {
+          throw new NotFoundException('Lot reçu pour un article absent du bon de commande');
+        }
         const purchase = await this.purchases.createInTx(
           tx,
           auth,
@@ -333,6 +340,7 @@ export class PurchaseOrdersService {
               variantId: i.variantId,
               quantity: i.quantity.toFixed(),
               unitCost: i.unitCost.toFixed(),
+              lots: lotsOf(i.variantId),
             })),
             payments: dto.payments,
             updateCostPrice: dto.updateCostPrice,

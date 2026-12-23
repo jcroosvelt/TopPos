@@ -6,6 +6,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { LOYALTY_METHOD_CODE, LoyaltyService } from '../loyalty/loyalty.service';
 import type { AuthContext } from '../auth/auth.types';
@@ -14,12 +15,14 @@ import { pageArgs } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { IDEMPOTENCY_KEY } from '../stock/dto/stock.dto';
+import { cutLabel } from '../sectors/pricing/pricing';
+import { SectorPricingService } from '../sectors/pricing/sector-pricing.service';
 import { StockService } from '../stock/stock.service';
 import { CashService } from './cash.service';
 import {
   CreateReturnDto,
   CreateSaleDto,
-  PriceTier,
+  SaleLineDto,
   SaleListQuery,
   VoidSaleDto,
 } from './dto/sales.dto';
@@ -52,6 +55,7 @@ export class SalesService {
     private readonly cash: CashService,
     private readonly loyalty: LoyaltyService,
     private readonly rates: ExchangeRatesService,
+    private readonly pricing: SectorPricingService,
   ) {}
 
   /** Rejeu : un paiement en devise est comparé à son équivalent enregistré (le taux a pu changer). */
@@ -107,6 +111,27 @@ export class SalesService {
     key: string | undefined,
     opts: { occurredAt?: Date } = {},
   ) {
+    this.assertCreatable(auth, dto, key);
+    const run = () =>
+      this.prisma.withTenant(auth.tenantId, (tx) =>
+        this.createInTx(tx, auth, dto, key, opts.occurredAt),
+      );
+    try {
+      return await run();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        return run(); // course sur la même clé : la seconde requête retrouve la vente
+      }
+      throw e;
+    }
+  }
+
+  /** Contrôles sans accès à la base : clé, droits de remise et de crédit, paiement présent. */
+  assertCreatable(
+    auth: AuthContext,
+    dto: CreateSaleDto,
+    key: string | undefined,
+  ): asserts key is string {
     if (!key || !IDEMPOTENCY_KEY.test(key)) badKey();
     const wantsDiscount = dto.lines.some(
       (l) => l.discountAmount !== undefined || l.discountPercent !== undefined,
@@ -126,21 +151,89 @@ export class SalesService {
     if (dto.payments.length === 0 && !dto.onCredit) {
       throw fail('payment_required', 'Au moins un paiement est requis (ou vente à crédit).');
     }
-    const run = () =>
-      this.prisma.withTenant(auth.tenantId, (tx) =>
-        this.createInTx(tx, auth, dto, key, opts.occurredAt),
-      );
-    try {
-      return await run();
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        return run(); // course sur la même clé : la seconde requête retrouve la vente
-      }
-      throw e;
-    }
   }
 
-  private async createInTx(
+  /** Prix, remises et taxes des lignes, sans rien enregistrer (vente ou aperçu d'addition). */
+  async priceLines(
+    tx: TenantTransaction,
+    tenantId: string,
+    dto: { lines: SaleLineDto[]; customerId?: string },
+  ) {
+    // ── Lignes : prix, remise, taxe (arrondi demi vers le haut à 2 décimales, ligne par ligne) ──
+    const priceLine = await this.pricing.forSale(tx, tenantId, dto.lines, dto.customerId);
+    const lines: Array<Prisma.SaleLineUncheckedCreateWithoutSaleInput & { id: string }> = [];
+    let subtotal = dec(0);
+    let discountTotal = dec(0);
+    let taxTotal = dec(0);
+    let position = 0;
+    for (const l of dto.lines) {
+      const variant = await tx.productVariant.findFirst({
+        where: { id: l.variantId, tenantId },
+        include: { product: { include: { unit: true } } },
+      });
+      if (!variant || !variant.isActive || !variant.product.isActive) {
+        throw new NotFoundException('Article introuvable ou inactif');
+      }
+      const qty = dec(l.quantity);
+      if (qty.lte(0)) throw fail('invalid_quantity', 'La quantité doit être > 0.');
+      if (!variant.product.unit.allowDecimal && !qty.mod(1).isZero()) {
+        throw fail(
+          'quantity_must_be_integer',
+          `L'unité « ${variant.product.unit.code} » n'accepte que des quantités entières.`,
+        );
+      }
+      const priced = priceLine(l, {
+        salePrice: variant.salePrice,
+        promoPrice: variant.promoPrice,
+        wholesalePrice: variant.wholesalePrice,
+        productName: variant.product.name,
+        measureKind: variant.product.measureKind,
+      });
+      if (l.discountAmount !== undefined && l.discountPercent !== undefined) {
+        throw fail('discount_conflict', 'Remise en montant et en pourcentage : choisissez-en une.');
+      }
+      const gross = priced.gross;
+      let discount = dec(0);
+      if (l.discountAmount !== undefined) discount = parseAmount(l.discountAmount, 'Remise', true);
+      if (l.discountPercent !== undefined) {
+        discount = roundMoney(gross.mul(dec(l.discountPercent)).div(100));
+      }
+      if (discount.gt(gross))
+        throw fail('discount_too_high', 'La remise dépasse le montant de la ligne.');
+      const net = gross.minus(discount);
+      const tax = roundMoney(net.mul(variant.product.taxRate).div(100));
+      subtotal = subtotal.plus(gross);
+      discountTotal = discountTotal.plus(discount);
+      taxTotal = taxTotal.plus(tax);
+      lines.push({
+        id: randomUUID(),
+        position: position++,
+        variantId: variant.id,
+        productName: variant.product.name,
+        variantName: variant.name,
+        sku: variant.sku,
+        trackStock: variant.product.trackStock,
+        quantity: qty,
+        unitPrice: priced.unitPrice,
+        saleUnitName: priced.saleUnit?.name ?? null,
+        saleUnitQuantity: priced.saleUnit?.quantity ?? null,
+        saleUnitPrice: priced.saleUnit?.price ?? null,
+        dimensions: priced.dimensions,
+        priceRule: priced.rule,
+        costPrice: variant.costPrice,
+        discountAmount: discount,
+        taxRate: variant.product.taxRate,
+        netAmount: net,
+        taxAmount: tax,
+        lineTotal: net.plus(tax),
+      });
+    }
+    const total = subtotal.minus(discountTotal).plus(taxTotal);
+    return { lines, subtotal, discountTotal, taxTotal, total };
+  }
+
+  /** Enregistre la vente dans la transaction de l'appelant (après `assertCreatable`). */
+  async createInTx(
     tx: TenantTransaction,
     auth: AuthContext,
     dto: CreateSaleDto,
@@ -155,15 +248,26 @@ export class SalesService {
     });
     if (existing) {
       // Même clé : même contenu exigé (articles, quantités, montant remis), sinon refus explicite.
-      const sig = (rows: Array<{ variantId: string; quantity: string }>) =>
+      const sig = (rows: Array<{ variantId: string; quantity: string; mode: string }>) =>
         rows
-          .map((r) => `${r.variantId}:${dec(r.quantity).toFixed(3)}`)
+          .map((r) => `${r.variantId}:${dec(r.quantity).toFixed(3)}:${r.mode}`)
           .sort()
           .join('|');
       const same =
         sig(
-          existing.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity.toString() })),
-        ) === sig(dto.lines) &&
+          existing.lines.map((l) => ({
+            variantId: l.variantId,
+            quantity: l.quantity.toString(),
+            mode: l.saleUnitName ? 'unit' : (l.dimensions ?? ''),
+          })),
+        ) ===
+          sig(
+            dto.lines.map((l) => ({
+              variantId: l.variantId,
+              quantity: l.quantity,
+              mode: l.saleUnitId ? 'unit' : l.cut ? cutLabel(l.cut) : '',
+            })),
+          ) &&
         existing.tendered.equals(
           dto.payments.reduce(
             (a, p) => a.plus(this.replayBaseAmount(existing.payments, p)),
@@ -187,69 +291,11 @@ export class SalesService {
     if (!branch.isActive) throw conflict('branch_inactive', 'Succursale désactivée.');
     const business = await tx.business.findFirstOrThrow({ where: { tenantId } });
 
-    // ── Lignes : prix, remise, taxe (arrondi demi vers le haut à 2 décimales, ligne par ligne) ──
-    const lines: Prisma.SaleLineUncheckedCreateWithoutSaleInput[] = [];
-    let subtotal = dec(0);
-    let discountTotal = dec(0);
-    let taxTotal = dec(0);
-    let position = 0;
-    for (const l of dto.lines) {
-      const variant = await tx.productVariant.findFirst({
-        where: { id: l.variantId, tenantId },
-        include: { product: { include: { unit: true } } },
-      });
-      if (!variant || !variant.isActive || !variant.product.isActive) {
-        throw new NotFoundException('Article introuvable ou inactif');
-      }
-      const qty = dec(l.quantity);
-      if (qty.lte(0)) throw fail('invalid_quantity', 'La quantité doit être > 0.');
-      if (!variant.product.unit.allowDecimal && !qty.mod(1).isZero()) {
-        throw fail(
-          'quantity_must_be_integer',
-          `L'unité « ${variant.product.unit.code} » n'accepte que des quantités entières.`,
-        );
-      }
-      let price = variant.promoPrice ?? variant.salePrice;
-      if (l.priceTier === PriceTier.wholesale) {
-        if (!variant.wholesalePrice) {
-          throw fail('no_wholesale_price', `Pas de prix de gros pour « ${variant.product.name} ».`);
-        }
-        price = variant.wholesalePrice;
-      }
-      if (l.discountAmount !== undefined && l.discountPercent !== undefined) {
-        throw fail('discount_conflict', 'Remise en montant et en pourcentage : choisissez-en une.');
-      }
-      const gross = roundMoney(qty.mul(price));
-      let discount = dec(0);
-      if (l.discountAmount !== undefined) discount = parseAmount(l.discountAmount, 'Remise', true);
-      if (l.discountPercent !== undefined) {
-        discount = roundMoney(gross.mul(dec(l.discountPercent)).div(100));
-      }
-      if (discount.gt(gross))
-        throw fail('discount_too_high', 'La remise dépasse le montant de la ligne.');
-      const net = gross.minus(discount);
-      const tax = roundMoney(net.mul(variant.product.taxRate).div(100));
-      subtotal = subtotal.plus(gross);
-      discountTotal = discountTotal.plus(discount);
-      taxTotal = taxTotal.plus(tax);
-      lines.push({
-        position: position++,
-        variantId: variant.id,
-        productName: variant.product.name,
-        variantName: variant.name,
-        sku: variant.sku,
-        trackStock: variant.product.trackStock,
-        quantity: qty,
-        unitPrice: price,
-        costPrice: variant.costPrice,
-        discountAmount: discount,
-        taxRate: variant.product.taxRate,
-        netAmount: net,
-        taxAmount: tax,
-        lineTotal: net.plus(tax),
-      });
-    }
-    const total = subtotal.minus(discountTotal).plus(taxTotal);
+    const { lines, subtotal, discountTotal, taxTotal, total } = await this.priceLines(
+      tx,
+      tenantId,
+      dto,
+    );
     if (total.lte(0)) throw fail('total_must_be_positive', 'Le total de la vente doit être > 0.');
 
     // ── Paiements : équilibrés ; la monnaie n'est rendue qu'en espèces ──
@@ -412,6 +458,7 @@ export class SalesService {
         unitCost: l.costPrice as Prisma.Decimal,
         reference: number,
         reason: null,
+        lots: { saleLineId: l.id },
       });
     }
 
@@ -519,6 +566,15 @@ export class SalesService {
   }
 
   /** Vue « reçu » : tout ce qu'il faut pour imprimer, issu de l'instantané enregistré (jamais recalculé). */
+  /** Relit une vente dans la transaction de l'appelant, qui a déjà contrôlé l'accès. */
+  async presentById(tx: TenantTransaction, tenantId: string, id: string) {
+    const sale = await tx.sale.findFirstOrThrow({
+      where: { tenantId, id },
+      include: saleInclude,
+    });
+    return this.present(tx, sale);
+  }
+
   private async present(tx: TenantTransaction, s: SaleFull) {
     const business = await tx.business.findFirstOrThrow({ where: { tenantId: s.tenantId } });
     const cashier = await tx.user.findFirst({
@@ -572,6 +628,17 @@ export class SalesService {
         netAmount: money(l.netAmount),
         taxAmount: money(l.taxAmount),
         lineTotal: money(l.lineTotal),
+        ...(l.saleUnitName
+          ? {
+              saleUnit: {
+                name: l.saleUnitName,
+                quantity: qtyOut(l.saleUnitQuantity!),
+                price: money(l.saleUnitPrice!),
+              },
+            }
+          : {}),
+        ...(l.dimensions ? { dimensions: l.dimensions } : {}),
+        ...(l.priceRule ? { priceRule: l.priceRule } : {}),
       })),
       payments: s.payments.map((p) => ({
         method: p.methodCode,
@@ -632,6 +699,7 @@ export class SalesService {
           delta: l.quantity,
           unitCost: l.costPrice,
           reference: `annulation ${sale.number}`,
+          lots: { saleLineId: l.id },
           reason: dto.reason.trim(),
         });
       }
@@ -865,6 +933,7 @@ export class SalesService {
         unitCost: o.line.costPrice,
         reference: `retour ${number}`,
         reason: dto.reason.trim(),
+        lots: { saleLineId: o.line.id },
       });
     }
     if (creditReduction.gt(0) && sale.customerId) {

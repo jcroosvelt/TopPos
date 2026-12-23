@@ -1,8 +1,9 @@
-import { Controller, Get, Header, Query, Res, StreamableFile } from '@nestjs/common';
+import { Controller, Get, Header, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { AuthContext } from '../auth/auth.types';
 import { CurrentAuth, RequirePermissions } from '../auth/decorators';
+import { ExportFormatGuard } from './export-format.guard';
 import { toCsv } from './csv';
 import { toPdf } from './pdf';
 import { toXlsx } from './xlsx';
@@ -41,6 +42,7 @@ function out(res: Response, name: string, format: string | undefined, t: ReportT
 
 @ApiTags('reports')
 @ApiBearerAuth()
+@UseGuards(ExportFormatGuard)
 @Controller()
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}

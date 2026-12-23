@@ -137,11 +137,30 @@ export class LicenseService {
     return row?.enabled === true;
   }
 
+  /** Codes des modules activables inclus dans le contrat (une seule requête). */
+  async enabledModules(tx: TenantTransaction, tenantId: string): Promise<Set<string>> {
+    const rows = await tx.installationModule.findMany({
+      where: { installation: { tenantId }, enabled: true },
+      select: { moduleCode: true },
+    });
+    return new Set(rows.map((r) => r.moduleCode));
+  }
+
   async assertModule(tx: TenantTransaction, tenantId: string, code: OptionalModule): Promise<void> {
-    if (!(await this.moduleEnabled(tx, tenantId, code))) {
+    await this.assertAnyModule(tx, tenantId, [code]);
+  }
+
+  /** Lève 403 `module_disabled` si aucun des modules cités n'est inclus. */
+  async assertAnyModule(
+    tx: TenantTransaction,
+    tenantId: string,
+    codes: OptionalModule[],
+  ): Promise<void> {
+    const enabled = await this.enabledModules(tx, tenantId);
+    if (!codes.some((c) => enabled.has(c))) {
       throw new ForbiddenException({
         code: 'module_disabled',
-        module: code,
+        module: codes[0],
         message: "Ce module n'est pas inclus dans votre contrat.",
       });
     }

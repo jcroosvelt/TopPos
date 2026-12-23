@@ -28,6 +28,7 @@ export const PERMISSIONS = [
   'devices.manage',
   'settings.manage',
   'audit.view',
+  'kitchen.manage',
 ] as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[number];
@@ -77,6 +78,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'cash.manage',
       'reports.view',
       'devices.manage',
+      'kitchen.manage',
     ],
   },
   {
@@ -107,7 +109,11 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'customers.view',
     ],
   },
-  { code: 'waiter', name: 'Serveur', permissions: ['sales.view', 'sales.create', 'products.view'] },
+  {
+    code: 'waiter',
+    name: 'Serveur',
+    permissions: ['sales.view', 'sales.create', 'products.view', 'kitchen.manage'],
+  },
 ];
 
 export const OWNER_ROLE_CODE = 'owner';

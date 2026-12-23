@@ -12,6 +12,7 @@ import type { AuthContext } from '../auth/auth.types';
 import { dec, moneyOut, qtyOut } from '../common/decimal';
 import { pageArgs } from '../common/pagination';
 import { PrismaService, TenantTransaction } from '../prisma/prisma.service';
+import { LotRouting, LotsService } from './lots.service';
 import {
   AdjustmentDirection,
   BalanceQuery,
@@ -57,6 +58,8 @@ export interface MovementInput {
   reference?: string | null;
   stockCountId?: string | null;
   idempotencyKey?: string | null;
+  /** Répartition par lots (ignorée si l'article n'est pas suivi par lots). */
+  lots?: LotRouting;
 }
 
 @Injectable()
@@ -64,6 +67,7 @@ export class StockService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly lots: LotsService,
   ) {}
 
   /** Une personne rattachée à une succursale ne peut agir que sur celle-ci. */
@@ -119,6 +123,7 @@ export class StockService {
       reason: dto.reason?.trim() ?? null,
       reference: dto.reference ?? null,
       idempotencyKey: idempotencyKey ?? null,
+      lots: { lots: dto.lots, lotId: dto.lotId },
     };
 
     const run = () =>
@@ -248,6 +253,20 @@ export class StockService {
         idempotencyKey: input.idempotencyKey ?? null,
       },
     });
+
+    // Relu APRÈS le verrou du solde : l'activation du suivi par lots prend ce même verrou.
+    const current = await tx.product.findUniqueOrThrow({
+      where: { id: variant.productId },
+      select: { trackLots: true },
+    });
+    if (current.trackLots) {
+      await this.lots.allocate(tx, auth, movement, input.lots ?? {});
+    } else if (input.lots?.lots?.length || input.lots?.lotId) {
+      throw new UnprocessableEntityException({
+        code: 'lots_not_tracked',
+        message: "Cet article n'est pas suivi par lots.",
+      });
+    }
 
     if (AUDITED.includes(input.type)) {
       await this.audit.record(tx, {
