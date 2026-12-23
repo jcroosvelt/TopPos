@@ -206,6 +206,26 @@ class ApiClient {
         return 'Trop de tentatives. Patientez un instant puis réessayez.';
       case 'password_change_required':
         return 'Vous devez changer votre mot de passe.';
+      case 'email_taken':
+        return 'Cet e-mail est déjà utilisé.';
+      case 'cannot_modify_self':
+        return 'Vous ne pouvez pas modifier votre propre accès.';
+      case 'last_owner':
+        return "L'entreprise doit garder au moins un propriétaire actif.";
+      case 'privilege_escalation':
+        return 'Vous ne pouvez pas accorder plus de droits que les vôtres.';
+      case 'role_exists':
+        return 'Un rôle similaire existe déjà.';
+      case 'role_in_use':
+        return 'Ce rôle est encore attribué à des employés.';
+      case 'role_immutable':
+        return 'Ce rôle ne peut pas être modifié.';
+      case 'branch_code_taken':
+        return 'Ce code de succursale existe déjà.';
+      case 'server_busy':
+        return 'Serveur momentanément surchargé. Réessayez dans un instant.';
+      case 'invalid_characters':
+        return 'Le texte contient des caractères non autorisés.';
       case 'weak_password':
         return 'Mot de passe trop faible.';
       case 'invalid_current_password':

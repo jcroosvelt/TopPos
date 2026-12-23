@@ -334,7 +334,7 @@ void main() {
         expect(await e.local.getMeta<String>('cursor'), isNotNull);
         // Le serveur « revient en arrière » (sauvegarde restaurée) avec un autre catalogue.
         e.server
-          ..serverTime = DateTime.utc(2026, 12, 18, 8)
+          ..restore({})
           ..products = [FakeSyncServer.savon(id: 'p9', v: 'v9')];
         final r = await e.sync.pull(id1);
         expect(r.ok, isTrue);

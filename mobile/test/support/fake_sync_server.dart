@@ -34,6 +34,18 @@ class FakeSyncServer {
   var salesCreated = 0;
   var serverTime = DateTime.utc(2026, 12, 18, 10);
 
+  /// Change après une restauration de la base.
+  var epoch = 'epoque-1';
+
+  /// Le serveur ne traite que les premières opérations de chaque lot (budget de temps).
+  int? budget;
+
+  /// Restauration : on perd tout ce qui n'est pas dans la sauvegarde.
+  void restore(Set<String> kept, {bool newEpoch = true}) {
+    accepted.removeWhere((id, _) => !kept.contains(id));
+    if (newEpoch) epoch = 'epoque-2';
+  }
+
   static Map<String, dynamic> savon({String id = 'p1', String v = 'v1'}) => {
     'id': id,
     'name': 'Savon',
@@ -89,6 +101,10 @@ class FakeSyncServer {
       'business': {'name': 'Acme', 'currency': 'HTG'},
       'branch': {'id': 'br1', 'name': 'Principale'},
       'branchId': 'br1',
+      'dataEpoch': epoch,
+      'lostOperations':
+          r.url.queryParameters['lastOp'] != null &&
+          !accepted.containsKey(r.url.queryParameters['lastOp']),
       'cursor': serverTime.toIso8601String(),
       'hasMore': false,
       'serverTime': serverTime.toIso8601String(),
@@ -108,6 +124,10 @@ class FakeSyncServer {
     for (final op in body['operations'] as List<dynamic>) {
       final o = op as Map<String, dynamic>;
       final id = o['id'] as String;
+      if (budget != null && results.length >= budget!) {
+        results.add({'id': id, 'status': 'retry', 'code': 'time_budget'});
+        continue;
+      }
       if (accepted.containsKey(id)) {
         results.add({...accepted[id]!, 'replayed': true});
         continue;

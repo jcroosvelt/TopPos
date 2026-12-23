@@ -6,6 +6,7 @@ import '../../features/auth/domain/auth_models.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/auth/presentation/brand_logo.dart';
 import '../../features/offline/presentation/sync_widgets.dart';
+import '../../features/team/team_page.dart' show teamPermissions;
 import '../theme/app_theme.dart';
 import '../theme/brand_colors.dart';
 
@@ -22,6 +23,7 @@ class _NavItem {
     this.route, [
     this.permission,
     this.module,
+    this.anyOf = const [],
   ]);
 
   final String label;
@@ -32,7 +34,11 @@ class _NavItem {
   /// Extension sectorielle exigée ; null = noyau commun.
   final String? module;
 
+  /// Droits dont un seul suffit (écran à onglets).
+  final List<String> anyOf;
+
   bool visibleTo(UserProfile? p) =>
+      (anyOf.isEmpty || anyOf.any((a) => p?.can(a) ?? false)) &&
       (permission == null || (p?.can(permission!) ?? false)) &&
       (module == null || (p?.license?.hasModule(module!) ?? false));
 }
@@ -90,6 +96,14 @@ const _items = [
     'reports.view',
   ),
   _NavItem('Rapports', Icons.bar_chart_outlined, '/reports', 'reports.view'),
+  _NavItem(
+    'Équipe',
+    Icons.badge_outlined,
+    '/team',
+    null,
+    null,
+    teamPermissions,
+  ),
   _NavItem('Audit', Icons.fact_check_outlined, '/audit', 'audit.view'),
   _NavItem(
     'Paramètres',

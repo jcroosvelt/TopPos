@@ -8,6 +8,7 @@ import '../../../app/theme/brand_colors.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../license/license_banner.dart';
+import '../../team/team_page.dart' show teamPermissions;
 import '../domain/api_health.dart';
 import 'system_status_providers.dart';
 
@@ -80,6 +81,13 @@ class HomePage extends ConsumerWidget {
           'Dates, rappels, traçabilité',
           Icons.medication_outlined,
           '/lots',
+        ),
+      if (teamPermissions.any((p) => profile?.can(p) ?? false))
+        const _Tile(
+          'Équipe',
+          'Employés, rôles, succursales, appareils',
+          Icons.badge_outlined,
+          '/team',
         ),
     ];
 
@@ -185,7 +193,7 @@ class _ApiStatusCard extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
               SizedBox(width: AppSpacing.md),
-              Text("Vérification de l'API…"),
+              Expanded(child: Text("Vérification de l'API…")),
             ],
           ),
           error: (error, _) => Column(

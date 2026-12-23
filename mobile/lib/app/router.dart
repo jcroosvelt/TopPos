@@ -31,6 +31,7 @@ import '../features/sectors/presentation/lots_page.dart';
 import '../features/sectors/presentation/order_page.dart';
 import '../features/sectors/presentation/restaurant_page.dart';
 import '../features/system_status/presentation/home_page.dart';
+import '../features/team/team_page.dart';
 
 abstract final class AppRoutes {
   static const home = '/';
@@ -56,6 +57,7 @@ abstract final class AppRoutes {
   static const kitchen = '/kitchen';
   static const lots = '/lots';
   static const aisles = '/aisles';
+  static const team = '/team';
 
   /// Espace de l'éditeur : aucun lien depuis l'application des commerces.
   static const admin = '/admin';
@@ -196,6 +198,10 @@ GoRouter buildRouter({
       GoRoute(
         path: AppRoutes.aisles,
         builder: (context, state) => const AislesPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.team,
+        builder: (context, state) => const TeamPage(),
       ),
       GoRoute(
         path: AppRoutes.admin,

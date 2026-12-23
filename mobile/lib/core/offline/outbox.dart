@@ -35,6 +35,7 @@ class OutboxOp {
     this.number,
     this.total,
     this.syncedAt,
+    this.takenOverBy,
   });
 
   factory OutboxOp.fromJson(JsonMap j) => OutboxOp(
@@ -56,6 +57,7 @@ class OutboxOp {
     syncedAt: j['syncedAt'] == null
         ? null
         : DateTime.parse(j['syncedAt']! as String),
+    takenOverBy: j['takenOverBy'] as String?,
   );
 
   final String id;
@@ -75,6 +77,12 @@ class OutboxOp {
   String? total;
   DateTime? syncedAt;
 
+  /// Responsable qui envoie la vente à la place de son auteur ([userId]).
+  String? takenOverBy;
+
+  /// Compte sous lequel l'opération part au serveur.
+  String get sender => takenOverBy ?? userId;
+
   JsonMap toJson() => {
     'id': id,
     'type': type,
@@ -92,6 +100,7 @@ class OutboxOp {
     'number': number,
     'total': total,
     'syncedAt': syncedAt?.toUtc().toIso8601String(),
+    if (takenOverBy != null) 'takenOverBy': takenOverBy,
   };
 
   /// Corps envoyé à `POST /sync/push`.
@@ -101,6 +110,7 @@ class OutboxOp {
     'schemaVersion': schemaVersion,
     'createdAt': createdAt.toUtc().toIso8601String(),
     if (branchId != null) 'branchId': branchId,
+    if (takenOverBy != null) 'originalUserId': userId,
     'payload': payload,
   };
 }
@@ -146,12 +156,66 @@ class OutboxRepository {
   Future<void> save(OutboxOp op, [DatabaseClient? client]) =>
       _ref(op.id).put(client ?? _local.db, op.toJson());
 
+  /// Écrit un lot en une seule transaction (un seul accès disque).
+  Future<void> saveAll(Iterable<OutboxOp> ops) =>
+      _local.db.transaction((t) async {
+        for (final op in ops) {
+          await save(op, t);
+        }
+      });
+
+  /// Dernière opération confirmée : le serveur doit la connaître, sinon il a été restauré.
+  Future<String?> lastSyncedId(String tenantId) async {
+    final row = await LocalDb.outbox.findFirst(
+      _local.db,
+      finder: Finder(
+        filter: Filter.and([
+          Filter.equals('status', OpStatus.synced.name),
+          Filter.equals('tenantId', tenantId),
+        ]),
+        sortOrders: [SortOrder('syncedAt', false)],
+      ),
+    );
+    return row?.key;
+  }
+
+  /// Serveur restauré d'une sauvegarde : tout ce qui est encore gardé repart. Le serveur
+  /// reconnaît par leur identifiant les ventes qu'il possède déjà.
+  Future<int> requeueSynced(DatabaseClient client) async {
+    final rows = await LocalDb.outbox.find(
+      client,
+      finder: Finder(filter: Filter.equals('status', OpStatus.synced.name)),
+    );
+    for (final r in rows) {
+      final op = OutboxOp.fromJson(r.value)
+        ..status = OpStatus.pending
+        ..saleId = null
+        ..number = null
+        ..syncedAt = null;
+      await save(op, client);
+    }
+    return rows.length;
+  }
+
+  /// Un responsable prend en charge une vente laissée par un autre employé
+  /// (compte suspendu, parti…). L'auteur d'origine reste transmis et audité.
+  Future<void> takeOver(String id, String userId) async {
+    final op = await get(id);
+    if (op == null || op.status == OpStatus.synced) return;
+    op
+      ..takenOverBy = userId == op.userId ? null : userId
+      ..status = OpStatus.pending
+      ..lastCode = null
+      ..lastError = null;
+    await save(op);
+  }
+
   /// Opérations à envoyer pour cette identité, de la plus ancienne à la plus récente.
   Future<List<OutboxOp>> pendingFor({
     required String tenantId,
     required String userId,
     Set<String> exclude = const {},
-    int limit = 50,
+    int? limit,
   }) async {
     final rows = await LocalDb.outbox.find(
       _local.db,
@@ -159,15 +223,16 @@ class OutboxRepository {
         filter: Filter.and([
           Filter.equals('status', OpStatus.pending.name),
           Filter.equals('tenantId', tenantId),
-          Filter.equals('userId', userId),
+          Filter.custom((r) => (r['takenOverBy'] ?? r['userId']) == userId),
         ]),
         sortOrders: [SortOrder('createdAt'), SortOrder('id')],
       ),
     );
+    final ids = rows.where((r) => !exclude.contains(r.key));
     return [
-      for (final r in rows)
-        if (!exclude.contains(r.key)) OutboxOp.fromJson(r.value),
-    ].take(limit).toList();
+      for (final r in limit == null ? ids : ids.take(limit))
+        OutboxOp.fromJson(r.value),
+    ];
   }
 
   Future<OutboxCounts> counts() async {

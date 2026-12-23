@@ -5,6 +5,7 @@ import '../../../app/shell/app_shell.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/brand_colors.dart';
 import '../../../core/offline/outbox.dart';
+import '../../catalog/presentation/products_page.dart';
 import 'sync_controller.dart';
 
 final _opsProvider = FutureProvider.autoDispose<List<OutboxOp>>((ref) async {
@@ -59,6 +60,16 @@ class SyncPage extends ConsumerWidget {
                         Text(
                           'Dernière erreur : ${state.lastError}',
                           style: const TextStyle(color: BrandColors.error),
+                        ),
+                      if (state.restored != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            'Le serveur a été rétabli à partir d’une sauvegarde : '
+                            '${state.restored} vente(s) gardée(s) sur cet appareil '
+                            'ont été renvoyées automatiquement, sans doublon.',
+                            key: const Key('restored-notice'),
+                          ),
                         ),
                       if (!state.persistent)
                         const Text(
@@ -128,15 +139,25 @@ class _OpTile extends ConsumerWidget {
     };
     final retriable =
         op.status == OpStatus.needsReview || op.status == OpStatus.failed;
+    // Vente d'un collègue : elle part à sa prochaine connexion, ou un responsable la reprend.
+    final me = profileOf(ref);
+    final otherCompany = me != null && op.tenantId != me.tenantId;
+    final other = me != null && (otherCompany || op.sender != me.userId);
+    final canTakeOver = other && !otherCompany && me.can('sales.cancel');
     return ListTile(
       key: Key('op-${op.id}'),
       title: Text('Vente ${op.total ?? ''}'),
       subtitle: Text(
         '${op.createdAt.toLocal().toString().substring(0, 16)} · '
         '${op.attempts} tentative(s)'
+        '${otherCompany
+            ? '\nFaite pour une autre entreprise'
+            : other
+            ? '\nFaite par un autre employé : partira à sa prochaine connexion'
+            : ''}'
         '${op.lastError == null ? '' : '\n${op.lastCode ?? ''} — ${op.lastError}'}',
       ),
-      isThreeLine: op.lastError != null,
+      isThreeLine: op.lastError != null || other,
       leading: Icon(Icons.receipt_long_outlined, color: color),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -146,7 +167,17 @@ class _OpTile extends ConsumerWidget {
             label,
             style: TextStyle(color: color, fontWeight: FontWeight.w600),
           ),
-          if (retriable)
+          if (canTakeOver)
+            SizedBox(
+              height: 28,
+              child: TextButton(
+                key: Key('take-over-${op.id}'),
+                onPressed: () =>
+                    ref.read(syncControllerProvider.notifier).takeOver(op.id),
+                child: const Text('Reprendre'),
+              ),
+            )
+          else if (retriable && !other)
             SizedBox(
               height: 28,
               child: TextButton(

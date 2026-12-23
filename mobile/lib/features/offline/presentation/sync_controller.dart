@@ -19,6 +19,7 @@ class SyncState {
     this.lastError,
     this.persistent = true,
     this.revision = 0,
+    this.restored,
   });
 
   /// Réseau (déduit des réponses de l'API) — distinct de l'état de synchronisation.
@@ -32,6 +33,9 @@ class SyncState {
   /// Incrémenté à chaque écriture de catalogue : les écrans qui lisent le cache se rafraîchissent.
   final int revision;
 
+  /// Le serveur a été restauré : nombre de ventes renvoyées depuis cet appareil.
+  final int? restored;
+
   SyncState copyWith({
     NetStatus? net,
     bool? syncing,
@@ -41,6 +45,7 @@ class SyncState {
     bool clearError = false,
     bool? persistent,
     int? revision,
+    int? restored,
   }) => SyncState(
     net: net ?? this.net,
     syncing: syncing ?? this.syncing,
@@ -49,6 +54,7 @@ class SyncState {
     lastError: clearError ? null : (lastError ?? this.lastError),
     persistent: persistent ?? this.persistent,
     revision: revision ?? this.revision,
+    restored: restored ?? this.restored,
   );
 }
 
@@ -165,6 +171,7 @@ class SyncController extends Notifier<SyncState> {
       lastError: report.error,
       clearError: report.error == null,
       revision: state.revision + 1,
+      restored: report.restored,
     );
   }
 
@@ -184,6 +191,16 @@ class SyncController extends Notifier<SyncState> {
   Future<void> retryOperation(String id) async {
     final outbox = await ref.read(outboxRepositoryProvider.future);
     await outbox.retry(id);
+    await refreshCounts();
+    unawaited(syncNow());
+  }
+
+  /// Envoie sous le compte connecté une vente laissée par un autre employé.
+  Future<void> takeOver(String id) async {
+    final auth = ref.read(authControllerProvider);
+    if (auth is! Authenticated) return;
+    final outbox = await ref.read(outboxRepositoryProvider.future);
+    await outbox.takeOver(id, auth.profile.userId);
     await refreshCounts();
     unawaited(syncNow());
   }

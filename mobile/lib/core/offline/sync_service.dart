@@ -28,6 +28,7 @@ class SyncReport {
     this.pulledProducts = 0,
     this.offline = false,
     this.error,
+    this.restored,
   });
 
   final int sent;
@@ -40,6 +41,9 @@ class SyncReport {
   /// Aucune réponse du serveur : on reste hors ligne, rien n'est perdu.
   final bool offline;
   final String? error;
+
+  /// Non nul = le serveur a été restauré ; nombre de ventes gardées ici et renvoyées.
+  final int? restored;
 
   bool get ok => !offline && error == null;
 }
@@ -68,12 +72,29 @@ class SyncService {
     final pushed = await push(id);
     if (pushed.offline || pushed.error != null) return pushed;
     final pulled = await pull(id);
+    if (pulled.restored != null && pulled.ok) {
+      // Les ventes remises en file repartent tout de suite, puis les soldes sont relus.
+      final again = await push(id);
+      final fresh = again.ok ? await pull(id) : again;
+      return SyncReport(
+        sent: pushed.sent + again.sent,
+        synced: pushed.synced + again.synced,
+        failed: pushed.failed + again.failed,
+        needsReview: pushed.needsReview + again.needsReview,
+        retry: again.retry,
+        pulledProducts: pulled.pulledProducts,
+        offline: fresh.offline,
+        error: fresh.error,
+        restored: pulled.restored,
+      );
+    }
     return SyncReport(
       sent: pushed.sent,
       synced: pushed.synced,
       failed: pushed.failed,
       needsReview: pushed.needsReview,
       retry: pushed.retry,
+      restored: pulled.restored,
       pulledProducts: pulled.pulledProducts,
       offline: pulled.offline,
       error: pulled.error,
@@ -83,20 +104,25 @@ class SyncService {
   Future<SyncReport> push(SyncIdentity id) async {
     var sent = 0, synced = 0, failed = 0, review = 0, retry = 0;
     final attempted = <String>{};
+    var queue = <OutboxOp>[];
     while (true) {
-      final batch = await outbox.pendingFor(
-        tenantId: id.tenantId,
-        userId: id.userId,
-        exclude: attempted,
-        limit: batchSize,
-      );
-      if (batch.isEmpty) break;
+      // La file n'est relue qu'une fois épuisée : des milliers de ventes en attente ne
+      // coûtent pas une lecture complète par lot. Les ventes faites entre-temps suivent.
+      if (queue.isEmpty) {
+        queue = await outbox.pendingFor(
+          tenantId: id.tenantId,
+          userId: id.userId,
+          exclude: attempted,
+        );
+      }
+      if (queue.isEmpty) break;
+      final batch = queue.take(batchSize).toList();
+      queue = queue.skip(batchSize).toList();
       attempted.addAll(batch.map((o) => o.id));
+      // Pas d'écriture « en cours » : après un arrêt brutal la vente est encore en attente, et
+      // le serveur reconnaît un renvoi. Cela évite un second chiffrement de chaque vente.
       for (final op in batch) {
-        op
-          ..status = OpStatus.inProgress
-          ..attempts += 1;
-        await outbox.save(op);
+        op.attempts += 1;
       }
       Map<String, dynamic>? res;
       try {
@@ -114,8 +140,8 @@ class SyncService {
             ..status = OpStatus.pending
             ..lastCode = e.isNetwork ? 'offline' : e.code
             ..lastError = e.message;
-          await outbox.save(op);
         }
+        await outbox.saveAll(batch);
         return SyncReport(
           sent: sent,
           synced: synced,
@@ -140,8 +166,8 @@ class SyncService {
             ..status = OpStatus.pending
             ..lastCode = 'invalid_response'
             ..lastError = 'Réponse du serveur illisible.';
-          await outbox.save(op);
         }
+        await outbox.saveAll(batch);
         return SyncReport(
           sent: sent,
           synced: synced,
@@ -151,6 +177,7 @@ class SyncService {
           error: 'invalid_response',
         );
       }
+      final late = <String>{};
       for (final op in batch) {
         final r = byId[op.id];
         final status = r?['status'] as String? ?? 'retry';
@@ -182,9 +209,20 @@ class SyncService {
               ..status = OpStatus.pending
               ..lastCode = r?['code'] as String? ?? 'no_result'
               ..lastError = r?['message'] as String?;
-            retry++;
+            if (r?['code'] == 'time_budget') {
+              late.add(op.id);
+            } else {
+              retry++;
+            }
         }
-        await outbox.save(op);
+      }
+      await outbox.saveAll(batch);
+      // Le serveur a rendu ce qu'il n'a pas eu le temps de traiter : on le renvoie dans
+      // le même cycle, tant qu'il avance.
+      if (late.length < batch.length) {
+        attempted.removeAll(late);
+      } else {
+        retry += late.length;
       }
     }
     return SyncReport(
@@ -199,33 +237,35 @@ class SyncService {
   /// Téléchargement incrémental. Le curseur n'avance qu'après écriture complète de la page.
   Future<SyncReport> pull(SyncIdentity id) async {
     var products = 0;
-    var restarted = false;
+    int? restored;
     try {
       for (var page = 0; page < maxPullPages; page++) {
         final cursor = await local.getMeta<String>('cursor');
+        final lastOp = restored == null
+            ? await outbox.lastSyncedId(id.tenantId)
+            : null;
         final q = StringBuffer('/sync/pull?limit=$pullPageSize');
         if (cursor != null) {
           q.write('&cursor=${Uri.encodeQueryComponent(cursor)}');
         }
+        if (lastOp != null) q.write('&lastOp=$lastOp');
         if (id.branchId != null) q.write('&branchId=${id.branchId}');
         final j = (await api.send('GET', q.toString()))!;
         final list = (j['products'] as List<dynamic>)
             .cast<Map<String, dynamic>>();
-        // Horloge du serveur en retard sur la précédente synchronisation : le serveur a été
-        // restauré d'une sauvegarde. Le curseur n'est plus fiable → rechargement complet.
-        final prev = await local.getMeta<String>('serverTime');
-        final now = DateTime.parse(j['serverTime'] as String);
-        if (!restarted &&
-            cursor != null &&
-            prev != null &&
-            now.isBefore(
-              DateTime.parse(prev).subtract(const Duration(minutes: 1)),
-            )) {
-          restarted = true;
-          await local.db.transaction((t) async {
+        // Nouvelle époque, ou dernière vente confirmée devenue inconnue : le serveur a été
+        // restauré d'une sauvegarde. Ni le curseur ni les confirmations ne sont plus fiables :
+        // catalogue rechargé en entier, ventes gardées remises en file (voir SYNC_PROTOCOL.md).
+        final epoch = j['dataEpoch'] as String?;
+        final known = await local.getMeta<String>('dataEpoch');
+        if (restored == null &&
+            (j['lostOperations'] == true ||
+                (known != null && epoch != null && epoch != known))) {
+          restored = await local.db.transaction((t) async {
             await LocalDb.products.delete(t);
             await local.setMeta('cursor', null, t);
-            await local.setMeta('serverTime', null, t);
+            await local.setMeta('dataEpoch', epoch, t);
+            return outbox.requeueSynced(t);
           });
           continue;
         }
@@ -259,6 +299,7 @@ class SyncService {
           await local.setMeta('branchId', j['branchId'], t);
           await local.setMeta('serverTime', j['serverTime'], t);
           await local.setMeta('cursor', j['cursor'], t);
+          if (epoch != null) await local.setMeta('dataEpoch', epoch, t);
           await local.setMeta(
             'lastPullAt',
             DateTime.now().toUtc().toIso8601String(),
@@ -272,16 +313,25 @@ class SyncService {
     } on ApiException catch (e) {
       return SyncReport(
         pulledProducts: products,
+        restored: restored,
         offline: e.isNetwork,
         error: e.isNetwork ? null : e.code,
       );
     } on Exception catch (_) {
-      return SyncReport(pulledProducts: products, error: 'invalid_response');
+      return SyncReport(
+        pulledProducts: products,
+        restored: restored,
+        error: 'invalid_response',
+      );
     } on Error catch (_) {
       // Réponse non conforme (champ absent / mauvais type) : on ignore la page, curseur inchangé.
-      return SyncReport(pulledProducts: products, error: 'invalid_response');
+      return SyncReport(
+        pulledProducts: products,
+        restored: restored,
+        error: 'invalid_response',
+      );
     }
-    return SyncReport(pulledProducts: products);
+    return SyncReport(pulledProducts: products, restored: restored);
   }
 
   /// Les soldes du serveur ignorent les ventes encore locales : on les retire de
@@ -292,7 +342,7 @@ class SyncService {
       for (final op in ops) {
         if (op.status == OpStatus.synced ||
             op.tenantId != id.tenantId ||
-            op.userId != id.userId) {
+            op.sender != id.userId) {
           continue;
         }
         await adjustBalances(local, t, op.payload, sign: -1);
