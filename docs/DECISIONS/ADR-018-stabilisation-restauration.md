@@ -1,6 +1,6 @@
 # ADR-018 — Stabilisation : charge, restauration, reprise (Phase 9)
 
-- Statut : proposé (en attente de validation de la Phase 9)
+- Statut : accepté (Phase 9 validée le 2026-12-24)
 - Date : 2026-12-23
 
 ## Contexte

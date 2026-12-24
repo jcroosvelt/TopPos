@@ -1,6 +1,8 @@
 # Changelog
 
-## [1.0.0 — Phase 9, stabilisation et publication] — 2026-12-23 (en attente de validation)
+## [1.0.0 — Phase 9, stabilisation et publication] — 2026-12-23 (validée le 2026-12-24)
+
+Mise en ligne : Vercel construit lui-même le site (`mobile/vercel.json`, `mobile/scripts/vercel-build.sh`, Flutter épinglé).
 
 ### Ajouté (migration `20270102000000_restore_recovery`, ADR-018)
 - **Écran Équipe** : employés (création, rôle, succursale, suspension, mot de passe, déconnexion), rôles et droits, succursales, appareils.

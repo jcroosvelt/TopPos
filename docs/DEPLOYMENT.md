@@ -1,6 +1,6 @@
 # Déploiement
 
-> Statut : **base Neon à jour (17 migrations, 2026-12-23)** ; API Vercel et Web **non déployées**.
+> Statut : **base Neon à jour (17 migrations, 2026-12-23)** ; API Vercel et Web **autorisées, pas encore déployées** (projets à créer par le propriétaire, §5).
 > Projet Neon `toppos` (`still-math-18682079`, aws-us-east-1, PostgreSQL 16, branche `main` par défaut).
 > Les 17 migrations (Phases 0 à 9) y sont appliquées et enregistrées dans `_prisma_migrations`. Si le port 5432 est fermé :
 > `DIRECT_URL='<url propriétaire>' npm run migrate:neon-https` (HTTPS), compatible avec `prisma migrate deploy`. Rôle `toppos_app` créé **sans mot de passe** (connexion impossible
@@ -83,14 +83,22 @@ Prérequis à valider au premier déploiement (non testables hors Vercel) :
 
 ## 5. Application Web sur Vercel
 
-Projet distinct, Root Directory = `mobile/`. Le build Flutter se fait en CI (Vercel n'a pas Flutter) ;
-les fichiers `build/web` sont déployés. `mobile/web/vercel.json` est copié dans `build/web` par le build : réécriture de toutes
-les routes vers `index.html` et en-têtes de sécurité (CSP, HSTS, anti-cadre). Déploiement, une fois autorisé :
+Projet distinct, Root Directory = `mobile`. `mobile/vercel.json` fournit le build (`scripts/vercel-build.sh` : installe Flutter
+3.50.3, commit vérifié, puis compile), la réécriture de toutes les routes vers `index.html` et les en-têtes de sécurité (CSP,
+HSTS, anti-cadre). Une seule variable : `API_BASE_URL=https://<api>/api/v1` ; absente ou sans HTTPS, le build échoue.
+Changer de version de Flutter = modifier `VERSION` et `COMMIT` dans ce script, et les workflows.
 
-```bash
-cd mobile && flutter build web --release --no-web-resources-cdn --dart-define=API_BASE_URL=https://<api>/api/v1
-vercel deploy build/web --prod        # puis ajouter l'origine du site à CORS_ORIGINS de l'API
-```
+### Première mise en ligne (console Vercel, compte du propriétaire)
+
+1. Neon → Roles → `toppos_app` → Reset password, puis copier l'URL **poolée** de ce rôle.
+2. Vercel → Add New → Project → `TopPos`, nom `toppos-api`, Root Directory `backend`, variables `DATABASE_URL`, `JWT_SECRET`
+   (64 caractères aléatoires), `CORS_ORIGINS` (origine du site, sans `/` final) et `SWAGGER_ENABLED=false`.
+3. Même dépôt une seconde fois : nom `toppos-web`, Root Directory `mobile`, variable `API_BASE_URL`.
+4. Si Vercel attribue un autre domaine, corriger `CORS_ORIGINS` et `API_BASE_URL`, puis redéployer les deux projets.
+
+Une fois les projets liés à GitHub, **chaque envoi sur `main` met le site et l'API à jour**. Appliquer donc la migration sur Neon
+avant d'envoyer un code qui en dépend. Limiter les variables à l'environnement *Production* : un aperçu ne doit jamais utiliser
+la base des clients. Le plan Hobby de Vercel est réservé à un usage non commercial : passer au plan Pro avant de servir des clients.
 
 ## 6. Android
 

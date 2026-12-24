@@ -31,7 +31,7 @@
 - **Limitation de débit** par session (les caisses d'une même boutique partagent une adresse) ; par adresse avant connexion.
 - **Corps limité à 1 Mo** ; octets nuls et caractères Unicode invalides refusés (400 `invalid_characters`).
 - **Sauvegardes chiffrées** (age, clé privée hors ligne) avec contrôle d'intégrité ; restauration testée de bout en bout.
-- **Web** : CSP stricte, HSTS, interdiction d'affichage dans un cadre (`mobile/web/vercel.json`).
+- **Web** : CSP stricte, HSTS, interdiction d'affichage dans un cadre (`mobile/vercel.json`).
 - **Android** : sauvegarde automatique désactivée, aucune version publiée signée avec la clé de développement.
 
 ## Limites connues
